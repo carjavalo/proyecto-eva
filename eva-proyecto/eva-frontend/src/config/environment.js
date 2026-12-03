@@ -26,8 +26,8 @@ const createConfig = () => {
   // URLs base según el entorno
   const baseURLs = {
     development: {
-      API_BASE_URL: import.meta.env.VITE_API_URL || `http://${hostIP}:8001/api`,
-      BACKEND_BASE_URL: import.meta.env.VITE_API_BASE_URL || `http://${hostIP}:8001`,
+      API_BASE_URL: import.meta.env.VITE_API_URL ?? `http://${hostIP}:8001/api`,
+      BACKEND_BASE_URL: import.meta.env.VITE_API_BASE_URL ?? `http://${hostIP}:8001`,
       FRONTEND_BASE_URL: `http://${hostIP}:5173`,
       WS_BASE_URL: `ws://${hostIP}:8001`
     },

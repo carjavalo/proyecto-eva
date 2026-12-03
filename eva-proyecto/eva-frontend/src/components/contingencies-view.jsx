@@ -154,7 +154,7 @@ export function ContingenciesView() {
   const handleOpenPdf = (contingency) => {
     if (contingency.archivo) {
       // Construir URL del archivo
-      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/contingencias/${contingency.archivo}`
+      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/contingencias/${contingency.archivo}`
       window.open(fileUrl, "_blank")
     }
   }

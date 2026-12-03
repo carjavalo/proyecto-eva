@@ -86,7 +86,7 @@ export function EditarPlanModal({ open, onOpenChange, plan, proveedores, onSucce
     setSuccessMessage("");
 
     try {
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001";
+      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001";
       
       // Preparar datos para enviar (convertir a números)
       const dataToSend = {

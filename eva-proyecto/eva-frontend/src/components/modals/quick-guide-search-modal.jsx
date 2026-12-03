@@ -103,7 +103,7 @@ export function QuickGuideSearchModal({
       }
 
       // Construir URL del archivo
-      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/guias/${guia.file}`;
+      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/guias/${guia.file}`;
       
       // Abrir en nueva ventana
       const newWindow = window.open(

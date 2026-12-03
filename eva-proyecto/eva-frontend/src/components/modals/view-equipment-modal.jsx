@@ -82,7 +82,7 @@ export function ViewEquipmentModal({
   // Función para obtener imagen en base64 usando el endpoint del backend (evita CORS)
   const getImageBase64FromBackend = async (filename) => {
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api";
+      const apiUrl = import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api";
       const endpoint = `${apiUrl}/v1/equipos/image-base64/${filename}`;
       
       console.log('🌐 [BACKEND REQUEST] URL:', endpoint);
@@ -124,7 +124,7 @@ export function ViewEquipmentModal({
   const fetchUserHistory = async (equipmentId) => {
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/user-history`,
+        `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/user-history`,
         {
           headers: {
             Accept: "application/json",
@@ -156,7 +156,7 @@ export function ViewEquipmentModal({
   const fetchCambiosHdv = async (equipmentId) => {
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/cambios-hdv`,
+        `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/cambios-hdv`,
         {
           headers: {
             Accept: "application/json",
@@ -285,7 +285,7 @@ export function ViewEquipmentModal({
   // Define fetchEquipmentDetailsPublic function first
   const fetchEquipmentDetailsPublic = async (equipmentId) => {
     const response = await fetch(
-      `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/complete-info`,
+      `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/complete-info`,
       {
         headers: {
           Accept: "application/json",
@@ -1069,7 +1069,7 @@ export function ViewEquipmentModal({
                               type="button"
                               onClick={() => {
                                 const archivo = displayData.invima_archivo || displayData.archivo_registro_sanitario;
-                                const base = import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001";
+                                const base = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001";
                                 window.open(`${base}/storage/registros_sanitarios/${archivo}`, "_blank");
                               }}
                               className="inline-flex items-center justify-center w-6 h-6 rounded bg-blue-600 hover:bg-blue-700 text-white transition-colors"
@@ -1165,7 +1165,7 @@ export function ViewEquipmentModal({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/mantenimientos/${mant.file.replace(/^mantenimientos\//, '')}`, '_blank')}
+                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/mantenimientos/${mant.file.replace(/^mantenimientos\//, '')}`, '_blank')}
                                 className="text-green-600 hover:bg-green-100 h-7 px-2"
                                 title="Ver archivo de mantenimiento"
                               >
@@ -1218,7 +1218,7 @@ export function ViewEquipmentModal({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/calibraciones/${cal.file.replace(/^calibraciones\//, '')}`, '_blank')}
+                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/calibraciones/${cal.file.replace(/^calibraciones\//, '')}`, '_blank')}
                                 className="text-blue-600 hover:bg-blue-100 h-7 px-2"
                                 title="Ver archivo de calibración"
                               >
@@ -1273,7 +1273,7 @@ export function ViewEquipmentModal({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/equipos/repuestos/${rep.file.split('/').pop()}`, '_blank')}
+                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/equipos/repuestos/${rep.file.split('/').pop()}`, '_blank')}
                                 className="text-blue-600 hover:bg-blue-100 h-7 px-2"
                                 title="Ver soporte del repuesto"
                               >
@@ -1369,7 +1369,7 @@ export function ViewEquipmentModal({
                                 return <span className="text-gray-400 text-xs">Sin archivo</span>;
                               }
 
-                              const base = import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001';
+                              const base = import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001';
 
                               return (
                                 <div className="flex flex-wrap gap-1">
@@ -1487,7 +1487,7 @@ export function ViewEquipmentModal({
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/correctivos_generales/${correctivo.file.split('/').pop()}`, '_blank')}
+                                  onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/correctivos_generales/${correctivo.file.split('/').pop()}`, '_blank')}
                                   className="text-gray-800 hover:bg-gray-100 h-7 px-2 w-full"
                                   title="Ver archivo principal"
                                 >
@@ -1500,7 +1500,7 @@ export function ViewEquipmentModal({
                                   {correctivo.archivos.map((arch) => (
                                     <a
                                       key={arch.id}
-                                      href={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/correctivos_generales/${arch.file}`}
+                                      href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/correctivos_generales/${arch.file}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       title={arch.titulo || arch.file}
@@ -1562,7 +1562,7 @@ export function ViewEquipmentModal({
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  const base = import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001';
+                                  const base = import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001';
                                   // El controller guarda 'observaciones/<archivo>' - normalizamos para evitar duplicar el segmento
                                   const raw = String(obs.file || '').replace(/^\/+/, '');
                                   const path = raw.startsWith('observaciones/') ? raw : `observaciones/${raw}`;
@@ -1632,7 +1632,7 @@ export function ViewEquipmentModal({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/contingencias/${cont.file}`, '_blank')}
+                                onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/contingencias/${cont.file}`, '_blank')}
                                 className="text-orange-600 hover:bg-orange-100 h-7 px-2"
                                 title="Ver archivo de contingencia"
                               >
@@ -1695,7 +1695,7 @@ export function ViewEquipmentModal({
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/equipos/archivos/${doc.vinculo}`, '_blank')}
+                                  onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/equipos/archivos/${doc.vinculo}`, '_blank')}
                                   className="text-gray-800 hover:bg-gray-100 h-7 px-2"
                                   title="Ver documento"
                                 >
@@ -1772,7 +1772,7 @@ export function ViewEquipmentModal({
                               variant="ghost"
                               size="sm"
                               onClick={() => {
-                                const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/guias/${selectedGuideInfo.file}`;
+                                const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/guias/${selectedGuideInfo.file}`;
                                 window.open(fileUrl, "_blank");
                               }}
                               className="text-purple-600 hover:bg-purple-200 h-8 w-8 p-0 flex-shrink-0 ml-auto"

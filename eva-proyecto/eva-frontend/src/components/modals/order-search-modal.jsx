@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +19,7 @@ import { Search, Package, FileText, ExternalLink, ChevronLeft, ChevronRight } fr
 import { toast } from "sonner";
 import httpService from "@/services/httpService";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001";
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001";
 const PER_PAGE = 15;
 
 export function OrderSearchModal({

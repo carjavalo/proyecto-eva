@@ -195,6 +195,8 @@ export default function Usuarios() {
 
   const empresasOptions = empresas
     .filter((empresa) => empresa && empresa.id && empresa.name)
+    // Las inactivas no se ofrecen, salvo la que ya tiene el usuario que se está editando
+    .filter((empresa) => String(empresa.estado) !== "false" || empresa.id.toString() === String(addUserForm.empresa ?? ""))
     .map((empresa) => ({
       id: empresa.id.toString(),
       nombre: empresa.name
@@ -386,7 +388,7 @@ export default function Usuarios() {
         sort_by: relationsSortField,
         sort_direction: relationsSortDirection
       });
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas?${params}`);
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas?${params}`);
       const data = await response.json();
       if (data.success) {
         setZoneRelationsData(data.data);
@@ -418,7 +420,7 @@ export default function Usuarios() {
 
   const fetchAvailableUsers = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/usuarios-disponibles`);
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/usuarios-disponibles`);
       const data = await response.json();
       if (data.success) {
         setAvailableUsers(data.data);
@@ -430,7 +432,7 @@ export default function Usuarios() {
 
   const fetchAvailableZones = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/zonas-disponibles`);
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/zonas-disponibles`);
       const data = await response.json();
       if (data.success) {
         setAvailableZones(data.data);
@@ -447,7 +449,7 @@ export default function Usuarios() {
     }
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -476,7 +478,7 @@ export default function Usuarios() {
     if (!window.confirm('¿Estás seguro de eliminar esta relación?')) return;
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/${relationId}`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/${relationId}`, {
         method: 'DELETE',
         headers: {
           'Accept': 'application/json'
@@ -513,7 +515,7 @@ export default function Usuarios() {
     }
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/${selectedRelation.id}`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios-zonas/${selectedRelation.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -547,7 +549,7 @@ export default function Usuarios() {
         sort_by: zonasSortField,
         sort_direction: zonasSortDirection
       });
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/zonas/list?${params}`);
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/zonas/list?${params}`);
       const data = await response.json();
       if (data.success) {
         setZonasData(data.data);
@@ -609,7 +611,7 @@ export default function Usuarios() {
     }
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/zonas/${selectedZona.id}`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/zonas/${selectedZona.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1196,7 +1198,7 @@ export default function Usuarios() {
       const endpoint = user.active === 'true' || user.active === true ? 'deactivate' : 'activate';
 
       // Llamar al endpoint de activación correcto
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios/${user.id}/${endpoint}`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios/${user.id}/${endpoint}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1244,7 +1246,7 @@ export default function Usuarios() {
         return;
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios/bulk-activate`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios/bulk-activate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1278,7 +1280,7 @@ export default function Usuarios() {
         return;
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/usuarios/bulk-deactivate`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/usuarios/bulk-deactivate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

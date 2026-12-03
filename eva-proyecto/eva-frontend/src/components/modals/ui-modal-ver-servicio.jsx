@@ -1,125 +1,122 @@
 "use client";
 
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
-import { Button } from "../ui/button";
-import { NIVELES } from "@/utils/criticidad";
+import { Building2, Pencil } from "lucide-react";
+import { ModalEva, Dato, BOTON_PRIMARIO, BOTON_SECUNDARIO } from "./eva-modal";
+import {
+  formatoSede,
+  formatoPiso,
+  formatoZona,
+  nombreGrupo,
+  nivelDe,
+  estiloNivel,
+  esActivo,
+} from "@/utils/servicios";
 
-/** Una pareja etiqueta/valor. Sin dato, un guion en gris en vez de un hueco. */
-function Dato({ etiqueta, valor, ancho = "" }) {
-  return (
-    <div className={`min-w-0 ${ancho}`}>
-      <p className="font-mono text-[10.5px] tracking-[0.09em] text-[#5E6A82] uppercase">{etiqueta}</p>
-      <p className="mt-1 text-[13.5px] break-words text-[#1B2335]">
-        {valor || <span className="text-[#94A1B6]">—</span>}
-      </p>
-    </div>
-  );
+const enteros = new Intl.NumberFormat("es-CO");
+
+function Vacio({ children = "No registra" }) {
+  return <span className="text-[#66727F]">{children}</span>;
 }
 
-function Cifra({ etiqueta, valor }) {
-  return (
-    <div className="rounded-[12px] border border-[#E2E7EE] px-4 py-3">
-      <p className="font-mono text-[26px] leading-none font-semibold text-[#1B2335] tabular-nums">
-        {Number(valor) || 0}
-      </p>
-      <p className="mt-1 text-[12px] text-[#5E6A82]">{etiqueta}</p>
-    </div>
-  );
-}
-
-export default function UIModalVerServicio({ isOpen, onClose, servicio }) {
+export default function UIModalVerServicio({ isOpen, onClose, servicio, onEdit }) {
   if (!servicio) return null;
 
-  const nivel = Number(servicio.criticidad) || null;
-  const info = nivel ? NIVELES[nivel] : null;
-  const activo = servicio.is_active === 1 || servicio.is_active === true;
+  const nivel = nivelDe(servicio);
+  const estilo = estiloNivel(nivel);
+  const activo = esActivo(servicio);
+  const grupo = nombreGrupo(servicio.grupo_habilitacion);
+  const { zona, responsable } = formatoZona(servicio.zona_nombre);
+  const equipos = Number(servicio.total_equipos) || 0;
+  const usuarios = Number(servicio.total_usuarios) || 0;
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-h-[90vh] w-[95vw] overflow-y-auto rounded-[18px] border-[#E2E7EE] sm:max-w-[680px]">
-        <DialogHeader className="border-b border-[#EEF1F6] pb-3">
-          <DialogTitle className="text-[17px] font-semibold tracking-tight text-[#1B2335]">
-            {servicio.name || "Servicio"}
-          </DialogTitle>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[12px] text-[#5E6A82]">
-              {servicio.code || `ID ${servicio.id}`}
-            </span>
-            <span
-              className={`rounded-md px-2 py-0.5 text-[11.5px] font-semibold ${
-                activo ? "bg-[#E6F4ED] text-[#1C6B4B]" : "bg-[#EEF1F6] text-[#5E6A82]"
-              }`}
-            >
-              {activo ? "Activo" : "Inactivo"}
-            </span>
-          </div>
-        </DialogHeader>
-
-        <div className="grid gap-4 py-1">
-          {/* Prioridad: lo primero, porque decide el plazo de sus tickets. */}
-          <section className="rounded-[14px] border border-[#E2E7EE] p-3.5">
-            <p className="mb-2.5 font-mono text-[10.5px] tracking-[0.09em] text-[#5E6A82] uppercase">
-              Clasificación
-            </p>
-            {info ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-semibold"
-                  style={{ backgroundColor: info.fondo, color: info.color }}
-                >
-                  <span className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: info.color }} />
-                  Nivel {nivel} · {info.nombre}
-                </span>
-                <span className="text-[13px] text-[#3D4A63]">
-                  Primera respuesta en menos de {info.plazo}
-                </span>
-              </div>
-            ) : (
-              <p className="text-[13px] text-[#5E6A82]">Sin nivel asignado.</p>
-            )}
-            <p className="mt-2 text-[12.5px] text-[#5E6A82]">
-              {servicio.grupo_habilitacion || "Sin grupo de habilitación"}
-            </p>
-          </section>
-
-          {/* Ubicación */}
-          <section className="rounded-[14px] border border-[#E2E7EE] p-3.5">
-            <p className="mb-3 font-mono text-[10.5px] tracking-[0.09em] text-[#5E6A82] uppercase">
-              Ubicación
-            </p>
-            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-3">
-              <Dato etiqueta="Sede" valor={servicio.sede_nombre} />
-              <Dato etiqueta="Zona" valor={servicio.zona_nombre} />
-              <Dato etiqueta="Piso" valor={servicio.piso_nombre} />
-              <Dato etiqueta="Centro de costo" valor={servicio.centro_nombre} ancho="sm:col-span-3" />
-            </div>
-          </section>
-
-          {/* Lo que cuelga del servicio */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Cifra etiqueta="equipos registrados" valor={servicio.total_equipos} />
-            <Cifra etiqueta="usuarios vinculados" valor={servicio.total_usuarios} />
-          </div>
-
-          {servicio.description && (
-            <section className="rounded-[14px] border border-[#E2E7EE] p-3.5">
-              <p className="mb-2 font-mono text-[10.5px] tracking-[0.09em] text-[#5E6A82] uppercase">
-                Descripción
-              </p>
-              <p className="text-[13.5px] leading-relaxed text-[#3D4A63]">{servicio.description}</p>
-            </section>
-          )}
-        </div>
-
-        <div className="flex justify-end border-t border-[#EEF1F6] pt-3">
-          <Button
-            onClick={onClose}
-            className="rounded-[10px] bg-[#1D293D] px-6 text-white hover:bg-[#2A3B52]"
+    <ModalEva
+      abierto={isOpen}
+      onCerrar={onClose}
+      Icono={Building2}
+      ancho="sm:max-w-[620px]"
+      titulo={servicio.name || "Servicio"}
+      descripcion={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="tabular-nums">{servicio.code ? `Código ${servicio.code}` : "Sin código"}</span>
+          <span
+            className={`inline-flex h-[22px] items-center rounded-full px-2 text-xs font-semibold ${
+              activo ? "bg-[#ECFDF3] text-[#067647]" : "bg-[#F2F4F7] text-[#475467]"
+            }`}
           >
+            {activo ? "Activo" : "Inactivo"}
+          </span>
+        </span>
+      }
+      onSubmit={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      pie={
+        <>
+          <button type="button" onClick={onClose} className={BOTON_SECUNDARIO}>
             Cerrar
-          </Button>
+          </button>
+          {onEdit && (
+            <button type="button" onClick={() => onEdit(servicio)} className={BOTON_PRIMARIO}>
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              Editar
+            </button>
+          )}
+        </>
+      }
+    >
+      {/* La criticidad va primero: decide el plazo de los tickets del servicio */}
+      <div className="flex flex-col gap-2 rounded-2xl bg-[#F8FAFC] p-4">
+        <span className="flex flex-wrap items-center gap-2 text-sm text-[#334155]">
+          <span
+            className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold"
+            style={{ background: estilo.fondo, color: estilo.color }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: estilo.punto }} aria-hidden="true" />
+            Criticidad {estilo.nombre.toLowerCase()}
+          </span>
+          Primera respuesta en menos de {estilo.plazo}.
+        </span>
+        <span className={`text-[13px] ${grupo ? "text-[#566375]" : "text-[#B54708]"}`}>
+          {grupo ? `Grupo de habilitación: ${grupo}` : "Sin grupo de habilitación: edítalo para asignarle uno."}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
+        <Dato etiqueta="Sede">{formatoSede(servicio.sede_nombre) ?? <Vacio />}</Dato>
+        <Dato etiqueta="Piso">{formatoPiso(servicio.piso_nombre) ?? <Vacio />}</Dato>
+        <Dato etiqueta="Zona">
+          {zona ? (
+            <>
+              {zona}
+              {responsable && <span className="block text-[13px] text-[#566375]">{responsable}</span>}
+            </>
+          ) : (
+            <Vacio />
+          )}
+        </Dato>
+        <Dato etiqueta="Centro de costo" className="col-span-2 sm:col-span-3">
+          {servicio.centro_nombre || <Vacio />}
+        </Dato>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-[#E6EAEF] px-4 py-3">
+          <p className="text-2xl font-bold leading-none tabular-nums">{enteros.format(equipos)}</p>
+          <p className="mt-1.5 text-[13px] text-[#566375]">{equipos === 1 ? "equipo registrado" : "equipos registrados"}</p>
         </div>
-      </DialogContent>
-    </Dialog>
+        <div className="rounded-2xl border border-[#E6EAEF] px-4 py-3">
+          <p className="text-2xl font-bold leading-none tabular-nums">{enteros.format(usuarios)}</p>
+          <p className="mt-1.5 text-[13px] text-[#566375]">{usuarios === 1 ? "usuario vinculado" : "usuarios vinculados"}</p>
+        </div>
+      </div>
+
+      {servicio.description && (
+        <Dato etiqueta="Descripción">
+          <p className="whitespace-pre-line leading-relaxed text-[#334155]">{servicio.description}</p>
+        </Dato>
+      )}
+    </ModalEva>
   );
 }

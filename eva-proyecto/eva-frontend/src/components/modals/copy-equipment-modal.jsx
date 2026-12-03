@@ -340,7 +340,7 @@ export function CopyEquipmentModal({
       image: null,
       archivo_excel: null,
       archivo_invima: null,
-      currentImageUrl: baseEq.image_url || (baseEq.image ? `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/${baseEq.image}` : null),
+      currentImageUrl: baseEq.image_url || (baseEq.image ? `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/${baseEq.image}` : null),
     };
 
     setFormData(newFormData);
@@ -722,7 +722,7 @@ export function CopyEquipmentModal({
 
     try {
       // archivo_pdf contiene solo el nombre del archivo, la carpeta es fija: registros_sanitarios/
-      const base = import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001";
+      const base = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001";
       const fileUrl = `${base}/storage/registros_sanitarios/${registroSeleccionado.archivo_pdf}`;
 
       console.log("🔗 URL PDF INVIMA:", fileUrl);

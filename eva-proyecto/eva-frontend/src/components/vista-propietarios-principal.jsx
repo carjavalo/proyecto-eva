@@ -447,7 +447,7 @@ export default function VistaPropietariosPrincipal() {
                           <div className="w-28 h-20 bg-gradient-to-br from-gray-50 to-gray-100 border-2 border-gray-200 rounded-xl flex items-center justify-center shadow-sm hover:shadow-md transition-shadow duration-200">
                             {propietario.logo ? (
                               <img
-                                src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
+                                src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
                                 alt={`Logo ${propietario.nombre}`}
                                 className="max-w-full max-h-full object-contain rounded-lg"
                                 onError={(e) => {
@@ -513,7 +513,7 @@ export default function VistaPropietariosPrincipal() {
                       <div className="w-16 h-12 bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200 rounded-lg flex items-center justify-center flex-shrink-0">
                         {propietario.logo ? (
                           <img
-                            src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
+                            src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
                             alt={`Logo ${propietario.nombre}`}
                             className="max-w-full max-h-full object-contain rounded"
                             onError={(e) => {

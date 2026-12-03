@@ -1,129 +1,124 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { AlertTriangle, Building2 } from "lucide-react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { Trash2, Archive } from "lucide-react";
+import httpService from "../../services/httpService";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8001/api";
+const enteros = new Intl.NumberFormat("es-CO");
+const BOTON =
+  "inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors duration-150 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]";
+const contar = (n, uno, varios) => `${enteros.format(n)} ${n === 1 ? uno : varios}`;
 
-export default function UIModalEliminarEmpresaMto({ isOpen, onClose, empresa }) {
-  const [isDeleting, setIsDeleting] = useState(false);
+/**
+ * Eliminar una empresa (`tipo` "empresa") o un proveedor de preventivos ("proveedor").
+ * `registro`: { id, name, activa, n1 (tickets o preventivos), usuariosRegistrados }.
+ * Si tiene historial no se puede eliminar: se ofrece desactivarlo con onDesactivar(registro).
+ * onSuccess(registro) se llama después de eliminarlo.
+ */
+export default function UIModalEliminarEmpresaMto({ isOpen, onClose, tipo = "empresa", registro, onSuccess, onDesactivar }) {
+  const [enviando, setEnviando] = useState(false);
+  // Se conserva el último registro para que el texto no cambie mientras se anima el cierre
+  const [mostrado, setMostrado] = useState(registro);
+  useEffect(() => {
+    if (registro) setMostrado(registro);
+  }, [registro]);
 
-  const handleConfirmDelete = async () => {
-    if (!empresa?.id) {
-      toast.error("Error: no se encontró la empresa");
-      return;
-    }
-    setIsDeleting(true);
+  const r = mostrado;
+  const esEmpresa = tipo === "empresa";
+  const n1 = Number(r?.n1) || 0;
+  const usuarios = esEmpresa ? Number(r?.usuariosRegistrados) || 0 : 0;
+  const bloqueado = n1 > 0 || usuarios > 0;
+  const la = esEmpresa ? "la" : "lo";
+
+  const historial = esEmpresa
+    ? [n1 > 0 && contar(n1, "ticket", "tickets"), usuarios > 0 && contar(usuarios, "usuario", "usuarios")].filter(Boolean).join(" y ")
+    : contar(n1, "preventivo registrado", "preventivos registrados");
+
+  let descripcion;
+  if (!bloqueado) {
+    descripcion = esEmpresa
+      ? "No tiene tickets ni usuarios. Se borra de forma definitiva y deja de ofrecerse en los formularios."
+      : "No tiene preventivos registrados. Se borra de forma definitiva y deja de ofrecerse al registrar un preventivo.";
+  } else if (r?.activa) {
+    descripcion = `Tiene ${historial}. Si ya no trabaja con el hospital, desactíva${la}: deja de ofrecerse en los formularios y su historial se conserva.`;
+  } else {
+    descripcion = `Tiene ${historial}. Ya está ${esEmpresa ? "inactiva" : "inactivo"}, así que no se ofrece en los formularios y su historial se conserva.`;
+  }
+
+  const eliminar = async () => {
+    if (!r?.id) return;
+    setEnviando(true);
     try {
-      const response = await fetch(
-        `${API_URL}/v1/proveedores-mantenimiento/${empresa.id}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-          },
-        }
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Error al eliminar empresa");
+      const url = esEmpresa ? `/v1/empresas/${r.id}` : `/v1/proveedores-mantenimiento/${r.id}`;
+      const res = await httpService.delete(url);
+      if (res.data.success) {
+        toast.success(`Se eliminó ${r.name}`);
+        onSuccess?.(r);
+        onClose();
+      } else {
+        toast.error(res.data.message || "No se pudo eliminar");
       }
-      toast.success("✅ Empresa eliminada exitosamente");
-      onClose();
-    } catch (error) {
-      console.error("Error:", error);
-      toast.error(error.message || "Error al eliminar empresa");
+    } catch (err) {
+      console.error(`Error al eliminar ${tipo}:`, err);
+      toast.error(err.response?.data?.message || "No se pudo eliminar");
     } finally {
-      setIsDeleting(false);
+      setEnviando(false);
     }
   };
 
-  if (!empresa) return null;
-
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[500px] max-w-[95vw] max-h-[90vh] overflow-y-auto mx-4 rounded-2xl border-0 shadow-2xl">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-semibold text-gray-800 border-b-2 border-red-500 pb-3 flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-red-500" />
-            Eliminar Empresa de Mantenimiento
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="mt-6 space-y-5">
-          {/* Icono + mensaje */}
-          <div className="flex items-center gap-4">
-            <div className="flex items-center justify-center w-16 h-16 bg-red-100 rounded-full flex-shrink-0">
-              <AlertTriangle className="w-8 h-8 text-red-600" />
+    <AlertDialog open={isOpen} onOpenChange={(abierto) => !abierto && onClose()}>
+      <AlertDialogContent className="rounded-[20px] border-none shadow-2xl">
+        <AlertDialogHeader>
+          <div className="mb-1 flex items-center gap-3">
+            <div className={`rounded-[14px] p-3 ${bloqueado ? "bg-[#F1F5F9] text-[#334155]" : "bg-[#FEF3F2] text-[#B42318]"}`}>
+              {bloqueado ? <Archive className="h-6 w-6" aria-hidden="true" /> : <Trash2 className="h-6 w-6" aria-hidden="true" />}
             </div>
-            <div>
-              <h3 className="text-xl font-semibold text-gray-800">¿Confirmar eliminación?</h3>
-              <p className="text-sm text-gray-500 mt-1">Esta acción no se puede deshacer.</p>
-            </div>
+            <AlertDialogTitle className="text-xl font-bold text-[#0F172A]">
+              {bloqueado ? `${r?.name} no se puede eliminar` : `¿Eliminar ${r?.name}?`}
+            </AlertDialogTitle>
           </div>
-
-          {/* Empresa a eliminar */}
-          <div className="bg-gray-50 p-5 rounded-xl border-l-4 border-red-500">
-            <h4 className="font-semibold text-gray-700 mb-3 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-blue-500" />
-              Empresa a eliminar:
-            </h4>
-            <div className="space-y-2 text-sm">
-              <div>
-                <span className="font-medium text-gray-600">Nombre: </span>
-                <span className="text-gray-800 font-semibold">{empresa.name}</span>
-              </div>
-              <div>
-                <span className="font-medium text-gray-600">Estado: </span>
-                <span
-                  className={`font-semibold ${
-                    empresa.status === 1 ? "text-green-600" : "text-gray-500"
-                  }`}
-                >
-                  {empresa.status === 1 ? "Activo" : "Inactivo"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Advertencia */}
-          <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-yellow-600 mt-0.5 flex-shrink-0" />
-              <p className="text-sm text-yellow-700">
-                Si esta empresa está asociada a registros de mantenimiento, no podrá ser eliminada.
-              </p>
-            </div>
-          </div>
-
-          {/* Botones */}
-          <div className="flex justify-end gap-3 pt-2">
-            <Button
-              variant="outline"
-              onClick={onClose}
-              className="rounded-xl px-6"
-              disabled={isDeleting}
+          <AlertDialogDescription className="leading-relaxed text-[#566375]">{descripcion}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-2 gap-3">
+          <AlertDialogCancel className="h-11 rounded-xl border-[#DCE2E9] text-[#0F172A]">
+            {bloqueado ? "Cerrar" : "Cancelar"}
+          </AlertDialogCancel>
+          {bloqueado ? (
+            r?.activa && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDesactivar?.(r);
+                  onClose();
+                }}
+                className={`${BOTON} bg-[#0F172A] text-white hover:bg-[#1E293B]`}
+              >
+                {esEmpresa ? "Desactivarla" : "Desactivarlo"}
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={eliminar}
+              disabled={enviando}
+              className={`${BOTON} bg-[#D92D20] text-white hover:bg-[#B42318]`}
             >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleConfirmDelete}
-              disabled={isDeleting}
-              className="rounded-xl px-6 bg-red-500 hover:bg-red-600 text-white"
-            >
-              {isDeleting ? "Eliminando..." : "Sí, eliminar"}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+              {enviando ? "Eliminando…" : esEmpresa ? "Eliminar empresa" : "Eliminar proveedor"}
+            </button>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

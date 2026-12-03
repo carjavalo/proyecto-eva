@@ -239,7 +239,7 @@ export function MedicalDevicesView() {
     if (archivoDeLaTabla && archivoDeLaTabla.trim() !== "") {
       const fileName = archivoDeLaTabla.replace(/^mantenimientos\//, "");
       window.open(
-        `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/mantenimientos/${fileName}`,
+        `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/mantenimientos/${fileName}`,
         "_blank"
       );
       return;
@@ -250,7 +250,7 @@ export function MedicalDevicesView() {
       // Sin archivo en el último mantenimiento: se busca el anterior que sí tenga documento
       // Usar endpoint de mantenimientos ejecutados (no planes)
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || "http://localhost:8001/api"}/v1/mantenimientos-ejecutados?equipo_id=${equipmentId}&per_page=100`,
+        `${import.meta.env.VITE_API_URL ?? "http://localhost:8001/api"}/v1/mantenimientos-ejecutados?equipo_id=${equipmentId}&per_page=100`,
         {
           headers: {
             'Accept': 'application/json',
@@ -305,7 +305,7 @@ export function MedicalDevicesView() {
           // Limpiar nombre del archivo de prefijos redundantes
           const fileName = conArchivo.file.replace(/^mantenimientos\//, "");
 
-          const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
+          const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
           window.open(fileUrl, "_blank");
           return;
         }
@@ -384,7 +384,7 @@ export function MedicalDevicesView() {
       if (calibration && calibration.file) {
         // Limpiar nombre del archivo de prefijos redundantes
         const fileName = calibration.file.replace(/^calibraciones\//, "");
-        const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/calibraciones/${fileName}`;
+        const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/calibraciones/${fileName}`;
         window.open(fileUrl, "_blank");
       } else {
         toast.warning("No se encontraron registros de calibración con archivo para este equipo");
@@ -407,7 +407,7 @@ export function MedicalDevicesView() {
         response = await httpService.get(`/v1/equipos/${equipmentId}/correctivos`);
       } else {
         // Fallback to public endpoint
-        response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/correctivos`, {
+        response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/correctivos`, {
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
@@ -423,7 +423,7 @@ export function MedicalDevicesView() {
           const corrective = publicData[0];
           if (corrective.file) {
             // corrective.file ya incluye la carpeta, no duplicar
-            const fileUrl = `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/storage/${corrective.file}`;
+            const fileUrl = `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/storage/${corrective.file}`;
             window.open(fileUrl, "_blank");
             return;
           }
@@ -436,7 +436,7 @@ export function MedicalDevicesView() {
         const corrective = data[0];
         if (corrective.file) {
           // corrective.file ya incluye la carpeta, no duplicar
-          const fileUrl = `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/storage/${corrective.file}`;
+          const fileUrl = `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/storage/${corrective.file}`;
           window.open(fileUrl, "_blank");
         } else {
           toast.warning("No hay documento de correctivo disponible para este equipo");
@@ -901,7 +901,7 @@ export function MedicalDevicesView() {
                                   onClick={() => {
                                     const registro = device.registros_invima[0];
                                     if (registro.archivo_registro_sanitario) {
-                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/registros_sanitarios/${registro.archivo_registro_sanitario}`;
+                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/registros_sanitarios/${registro.archivo_registro_sanitario}`;
                                       window.open(fileUrl, "_blank");
                                     }
                                   }}
@@ -948,7 +948,7 @@ export function MedicalDevicesView() {
                                 <button
                                   onClick={() => {
                                     if (device.guia_rapida.file) {
-                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/guias/${device.guia_rapida.file}`;
+                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/guias/${device.guia_rapida.file}`;
                                       window.open(fileUrl, "_blank");
                                     }
                                   }}
@@ -1103,7 +1103,7 @@ export function MedicalDevicesView() {
                               </span>
                               {device.orden_compra ? (
                                 <a
-                                  href={`${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/ordenes_compra/${device.orden_compra_file}`}
+                                  href={`${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/ordenes_compra/${device.orden_compra_file}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-[#1d293d] hover:text-[#2a3b52] underline text-[8px] xs:text-[9px] sm:text-xs"
@@ -1261,7 +1261,7 @@ export function MedicalDevicesView() {
                                 title="Ver documento de baja"
                                 onClick={() => {
                                   const pureFileName = String(device.archivo_baja).split('/').pop();
-                                  const url = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/equipos/bajas/${pureFileName}`;
+                                  const url = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/equipos/bajas/${pureFileName}`;
                                   window.open(url, "_blank");
                                 }}
                                 className="ml-1 inline-flex items-center gap-1 text-xs bg-red-700 hover:bg-red-800 text-white px-2 py-0.5 rounded font-medium transition-colors"

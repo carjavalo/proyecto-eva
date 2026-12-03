@@ -24,7 +24,7 @@ export default function ReenviarVerificacion() {
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://192.168.56.1:8001/api'}/v1/resend-verification`,
+        `${import.meta.env.VITE_API_URL ?? 'http://192.168.56.1:8001/api'}/v1/resend-verification`,
         {
           method: 'POST',
           headers: {

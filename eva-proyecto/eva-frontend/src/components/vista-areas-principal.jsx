@@ -1,342 +1,676 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import { Card, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Input } from "@/components/ui/input"
-import { Edit, Trash2, Plus, Search, Settings, Loader2, Package, MapPin, Building, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
-import { toast } from "sonner"
+import { useState, useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
+import { Plus, Search, Pencil, Trash2, LayoutPanelTop, RotateCw } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cachedGet, invalidateConfigCache } from "@/services/configDataCache";
-
-// Importar modales
-import UIModalAgregarArea from "@/components/modals/ui-modal-agregar-area"
-import UIModalEditarArea from "@/components/modals/ui-modal-editar-area"
-import UIModalEliminarArea from "@/components/modals/ui-modal-eliminar-area"
-import Pagination from "@/components/common/Pagination"
-import { Skeleton } from "@/components/ui/skeleton";
+import httpService from "@/services/httpService";
+import UIModalArea from "@/components/modals/ui-modal-area";
+import UIModalEliminarArea from "@/components/modals/ui-modal-eliminar-area";
 import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
+import { ESTILO_CAMPO, BOTON_PRIMARIO, BOTON_SECUNDARIO, ENFOQUE } from "@/components/modals/eva-modal";
+import { formatoSede, formatoPiso, nivelDe, estiloNivel } from "@/utils/servicios";
+import { cn } from "@/lib/utils";
+
+/**
+ * Áreas agrupadas por servicio (propuesta A2): a la izquierda los servicios que tienen áreas,
+ * a la derecha las áreas del servicio elegido, de más a menos equipos, con alta en línea.
+ */
+
+const SIN_PISO = "ninguno";
+const enteros = new Intl.NumberFormat("es-CO");
+const plural = (n, uno, varios) => `${enteros.format(n)} ${n === 1 ? uno : varios}`;
+const normalizar = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+const numeroDe = (nombre) => Number(/\d+/.exec(nombre ?? "")?.[0] ?? 0);
+const porNombre = (a, b) => String(a.name).localeCompare(String(b.name), "es", { numeric: true });
+
+const ESTILO_SELECTOR = cn(
+  ESTILO_CAMPO,
+  "w-full justify-between data-[size=default]:h-11 data-[placeholder]:text-[#66727F] [&_svg]:text-[#566375]"
+);
+const BOTON_ICONO = cn(
+  "inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A]",
+  ENFOQUE
+);
+const PANEL = "rounded-2xl border border-[#E6EAEF] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
+// En escritorio los dos paneles ocupan el alto de la ventana y cada uno tiene su propio scroll
+const ALTO_PANEL = "lg:h-[calc(100dvh-18rem)] lg:min-h-[520px] lg:max-h-[860px]";
 
 export default function VistaAreasPrincipal() {
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false)
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
-  const [selectedArea, setSelectedArea] = useState(null)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [itemsPerPage, setItemsPerPage] = useState(10)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [areasData, setAreasData] = useState([])
-  const [servicios, setServicios] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' })
+  const [areas, setAreas] = useState([]);
+  const [servicios, setServicios] = useState([]);
+  const [pisos, setPisos] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [fallo, setFallo] = useState(false);
 
-  // Cargar áreas desde la API
-  useEffect(() => {
-    fetchAreas()
-  }, [])
+  const [busqueda, setBusqueda] = useState("");
+  const [sede, setSede] = useState("todas");
+  const [seleccionado, setSeleccionado] = useState(null);
+  // Ids de las áreas creadas en esta visita: se marcan como "Nueva" y van arriba
+  const [recientes, setRecientes] = useState([]);
 
-  const fetchAreas = async () => {
+  const [modalNueva, setModalNueva] = useState(false);
+  // El área se conserva mientras el modal se anima al cerrar; si no, el título cambiaría a "Nueva área"
+  const [editando, setEditando] = useState(null);
+  const [edicionAbierta, setEdicionAbierta] = useState(false);
+  const [eliminando, setEliminando] = useState(null);
+  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
+
+  const cargar = async ({ fresco = false } = {}) => {
+    if (fresco) invalidateConfigCache("/v1/areas");
+    setFallo(false);
     try {
-      setLoading(true)
-      const data = await cachedGet('/v1/areas', {})
-      
-      if (data.success) {
-        setAreasData(data.data || [])
-        setServicios(data.servicios || []) // Guardar servicios del endpoint
-      } else {
-        toast.error('Error al cargar áreas')
-      }
+      const data = await cachedGet("/v1/areas", {});
+      if (!data?.success) throw new Error(data?.message || "Respuesta sin éxito");
+      setAreas(data.data || []);
+      setServicios(data.servicios || []);
+      setPisos(data.pisos || []);
     } catch (error) {
-      console.error('Error cargando áreas:', error)
-      toast.error('Error al cargar áreas')
+      console.error("Error cargando áreas:", error);
+      setFallo(true);
     } finally {
-      setLoading(false)
+      setCargando(false);
     }
-  }
+  };
 
-  const refreshAreas = () => {
-    invalidateConfigCache('/v1/areas');
-    fetchAreas();
-  }
+  useEffect(() => {
+    cargar();
+  }, []);
 
-  const handleEdit = (area) => {
-    setSelectedArea(area)
-    setIsEditModalOpen(true)
-  }
+  // Sedes presentes en los datos, de la que tiene más áreas a la que menos
+  const sedes = useMemo(() => {
+    const conteo = new Map();
+    areas.forEach((a) => a.sede_nombre && conteo.set(a.sede_nombre, (conteo.get(a.sede_nombre) || 0) + 1));
+    return [...conteo.entries()].sort((a, b) => b[1] - a[1]);
+  }, [areas]);
 
-  const handleDelete = (area) => {
-    setSelectedArea(area)
-    setIsDeleteModalOpen(true)
-  }
-
-  // Filtrar datos
-  let filteredData = areasData.filter((area) =>
-    area.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    area.servicio_nombre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    area.sede_nombre?.toLowerCase().includes(searchTerm.toLowerCase())
-  )
-
-  // Ordenar datos
-  if (sortConfig.key) {
-    filteredData = [...filteredData].sort((a, b) => {
-      const aValue = a[sortConfig.key] || ''
-      const bValue = b[sortConfig.key] || ''
-      
-      if (aValue < bValue) {
-        return sortConfig.direction === 'asc' ? -1 : 1
+  // Servicios con áreas. Si la búsqueda coincide con el servicio se ven todas sus áreas;
+  // si solo coincide con algunas áreas (o con un piso), se ven esas.
+  const grupos = useMemo(() => {
+    const q = normalizar(busqueda.trim());
+    const mapa = new Map();
+    areas.forEach((a) => {
+      if (sede !== "todas" && a.sede_nombre !== sede) return;
+      if (!mapa.has(a.servicio_id)) {
+        mapa.set(a.servicio_id, {
+          id: a.servicio_id,
+          nombre: a.servicio_nombre ?? "Sin servicio",
+          sede: a.sede_nombre,
+          criticidad: a.criticidad,
+          areas: [],
+        });
       }
-      if (aValue > bValue) {
-        return sortConfig.direction === 'asc' ? 1 : -1
-      }
-      return 0
-    })
-  }
+      mapa.get(a.servicio_id).areas.push(a);
+    });
+    const coincide = (a) => normalizar(a.name).includes(q) || normalizar(formatoPiso(a.piso_nombre)).includes(q);
+    return [...mapa.values()]
+      .map((g) => {
+        const completo = !q || normalizar(g.nombre).includes(q);
+        return {
+          ...g,
+          visibles: completo ? g.areas : g.areas.filter(coincide),
+          parcial: !completo,
+          equipos: g.areas.reduce((suma, a) => suma + (Number(a.total_equipos) || 0), 0),
+        };
+      })
+      .filter((g) => g.visibles.length > 0)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [areas, sede, busqueda]);
 
-  const handleSort = (key) => {
-    let direction = 'asc'
-    if (sortConfig.key === key && sortConfig.direction === 'asc') {
-      direction = 'desc'
+  const actual = grupos.find((g) => g.id === seleccionado) ?? grupos[0] ?? null;
+
+  const elegirServicio = (id) => setSeleccionado(Number(id));
+
+  // Lo creado o editado se refleja de inmediato; la caché se invalida para la próxima visita
+  const alGuardar = (guardada, { nueva }) => {
+    invalidateConfigCache("/v1/areas");
+    if (!guardada || guardada === true) return cargar({ fresco: true });
+    setAreas((prev) => (nueva ? [...prev, guardada] : prev.map((a) => (a.id === guardada.id ? guardada : a))));
+    if (nueva) {
+      setRecientes((prev) => [guardada.id, ...prev]);
+      setSeleccionado(guardada.servicio_id);
+      // Si los filtros la dejarían oculta, se quitan para que se vea dónde quedó
+      if (sede !== "todas" && guardada.sede_nombre !== sede) setSede("todas");
+      setBusqueda("");
     }
-    setSortConfig({ key, direction })
-    setCurrentPage(1);
-  }
+  };
 
-  const getSortIcon = (columnKey) => {
-    if (sortConfig.key !== columnKey) {
-      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
-    }
-    return sortConfig.direction === 'asc' ? 
-      <ArrowUp className="w-3.5 h-3.5 text-blue-500" /> : 
-      <ArrowDown className="w-3.5 h-3.5 text-blue-500" />
-  }
+  const pedirEditar = (area) => {
+    setEditando(area);
+    setEdicionAbierta(true);
+  };
 
-  const totalItems = filteredData.length
-  const totalPages = Math.ceil(totalItems / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
-  const endIndex = startIndex + itemsPerPage
-  const currentData = filteredData.slice(startIndex, endIndex)
+  const pedirEliminar = (area) => {
+    setEliminando(area);
+    setConfirmarAbierto(true);
+  };
 
-  if (loading && areasData.length === 0) {
-    return <ConfigPageSkeleton columns={5} rows={6} accentColor="blue" />;
+  if (cargando && areas.length === 0) {
+    return <ConfigPageSkeleton columns={4} rows={6} accentColor="blue" />;
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
-      
-      {/* ── PAGE HEADER (White Editorial Style) ── */}
-      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white border border-slate-100 rounded-2xl  text-blue-600">
-            <Building className="w-8 h-8" />
+    <div className="min-h-screen bg-[#F1F4F6] px-4 py-6 text-[#0F172A] md:px-8 md:py-8">
+      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
+            <span className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+              <LayoutPanelTop className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em]">Áreas</h1>
+              <p className="max-w-[66ch] text-[15px] leading-normal text-[#566375]">
+                Elige un servicio para ver y ordenar sus áreas. Cada área hereda la sede y la criticidad de su servicio.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
-              Gestión de Áreas
-            </h1>
-            <p className="text-slate-500 mt-2 max-w-lg text-sm">
-              Administración de las unidades espaciales y operativas distribuidas en las diferentes sedes y servicios del hospital.
-            </p>
-          </div>
-        </div>
+          <button type="button" onClick={() => setModalNueva(true)} className={BOTON_PRIMARIO}>
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Nueva área
+          </button>
+        </header>
 
-        {/* Summary Stat Card */}
-        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
-          <div className="bg-indigo-100 p-3 rounded-2xl">
-            <Package className="h-8 w-8 text-indigo-600" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Áreas</p>
-            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-7xl mx-auto space-y-6">
-        
-        {/* Barra de Controles y Búsqueda */}
-        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
-          <div className="relative flex-grow w-full">
-            <Search className=" absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative block min-w-0 flex-[1_1_280px]">
+            <span className="sr-only">Buscar servicio o área</span>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
+              aria-hidden="true"
+            />
             <Input
-              placeholder="Buscar por nombre, servicio o sede..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border border-slate-100/50 rounded-2xl focus:ring-2 focus:ring-blue-500 text-sm shadow-inner"
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar un servicio, un área o un piso…"
+              autoComplete="off"
+              className={cn(ESTILO_CAMPO, "pl-11")}
             />
-          </div>
-
-          <div className="flex items-center gap-3 w-full lg:w-auto">
-            <div className="flex items-center gap-2 text-sm text-slate-500 bg-slate-50 px-4 h-12 rounded-2xl shadow-inner border border-slate-100/50">
-              <span className="hidden sm:inline">Mostrar</span>
-              <Select value={itemsPerPage.toString()} onValueChange={(value) => { setItemsPerPage(Number(value)); setCurrentPage(1); }}>
-                <SelectTrigger className="w-16 border-none bg-transparent focus:ring-0 h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="5">5</SelectItem>
-                  <SelectItem value="10">10</SelectItem>
-                  <SelectItem value="25">25</SelectItem>
-                  <SelectItem value="50">50</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Button
-              onClick={() => setIsAddModalOpen(true)}
-              className="bg-blue-600 hover:bg-blue-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12  transition-all font-bold flex-1 lg:flex-none justify-center"
-            >
-              <Plus className="w-5 h-5 font-bold" />
-              <span className="whitespace-nowrap">Nueva Área</span>
-            </Button>
+          </label>
+          <div
+            role="group"
+            aria-label="Filtrar por sede"
+            className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1"
+          >
+            {[["todas", "Todas", areas.length], ...sedes.map(([nombre, n]) => [nombre, formatoSede(nombre), n])].map(
+              ([clave, etiqueta, n]) => {
+                const activo = sede === clave;
+                return (
+                  <button
+                    key={clave}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => setSede(clave)}
+                    className={cn(
+                      "inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150",
+                      activo
+                        ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]"
+                        : "text-[#475467] hover:text-[#0F172A]",
+                      ENFOQUE
+                    )}
+                  >
+                    {etiqueta}
+                    <span className="text-xs font-semibold tabular-nums text-[#566375]">{n}</span>
+                  </button>
+                );
+              }
+            )}
           </div>
         </div>
 
-        {/* Tabla de Resultados */}
-        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
-          {loading && currentData.length > 0 && (
-            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
-              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
-            </div>
-          )}
-            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && currentData.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
-              <thead>
-                <tr className="bg-white border-b border-slate-100">
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort('name')} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Área {getSortIcon('name')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort('servicio_nombre')} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Servicio {getSortIcon('servicio_nombre')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
-                    <button onClick={() => handleSort('sede_nombre')} className="flex items-center justify-center gap-1.5 hover:text-blue-600 transition-colors w-full">
-                      Sede {getSortIcon('sede_nombre')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
-                    <button onClick={() => handleSort('piso_nombre')} className="flex items-center justify-center gap-1.5 hover:text-blue-600 transition-colors w-full">
-                      Piso {getSortIcon('piso_nombre')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={`skel-${i}`} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-4 w-32 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-28 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-24 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-12 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
-                    </tr>
-                  ))
-                ) : currentData.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="h-64 text-center">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <Building className="h-16 w-16 text-slate-100" />
-                        <span className="text-slate-400 font-medium italic">No se encontraron resultados</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  currentData.map((area) => (
-                    <tr key={area.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
-                      <td className="px-6 py-4">
-                        <div className="flex flex-col">
-                          <span className="font-bold text-slate-700">{area.name}</span>
-                          <span className="text-[10px] text-slate-400 font-mono tracking-tighter">ID: #{area.id}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                           <Settings className="w-3.5 h-3.5 text-slate-300" />
-                           <span className="text-slate-600">{area.servicio_nombre || 'N/A'}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-600 text-xs font-bold border border-blue-100/50">
-                           <MapPin className="w-3 h-3" />
-                           {area.sede_nombre || 'N/A'}
-                         </span>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                         <span className="inline-flex items-center px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-xs font-bold border border-purple-100/50">
-                           {area.piso_nombre || 'N/A'}
-                         </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            onClick={() => handleEdit(area)}
-                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
-                            title="Editar área"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(area)}
-                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
-                            title="Eliminar área"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-
-          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              itemsPerPage={itemsPerPage}
-              onPageChange={setCurrentPage}
-              showInfo={true}
+        {fallo ? (
+          <section className={cn(PANEL, "flex flex-col items-center gap-3 px-6 py-14 text-center")}>
+            <p className="text-base font-semibold">No se pudieron cargar las áreas</p>
+            <p className="max-w-[52ch] text-sm text-[#566375]">Revisa la conexión con el servidor e inténtalo de nuevo.</p>
+            <button type="button" onClick={() => cargar({ fresco: true })} className={BOTON_SECUNDARIO}>
+              <RotateCw className="h-4 w-4" aria-hidden="true" />
+              Reintentar
+            </button>
+          </section>
+        ) : grupos.length === 0 ? (
+          <section className={cn(PANEL, "flex flex-col items-center gap-2.5 px-6 py-14 text-center")}>
+            <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
+              <Search className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <p className="text-base font-semibold">
+              {busqueda.trim() ? `Sin resultados para “${busqueda.trim()}”` : "No hay áreas en esta sede"}
+            </p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">
+              {busqueda.trim()
+                ? "Ningún servicio ni área coincide. Prueba con otra palabra o con un piso (“piso 2”)."
+                : "Cambia de sede o crea una área nueva."}
+            </p>
+          </section>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
+            <ListaServicios grupos={grupos} actual={actual} onElegir={elegirServicio} />
+            <SelectorServicioMovil grupos={grupos} actual={actual} onElegir={elegirServicio} />
+            <PanelServicio
+              key={actual.id}
+              grupo={actual}
+              pisos={pisos}
+              recientes={recientes}
+              busqueda={busqueda.trim()}
+              onCreada={(area) => alGuardar(area, { nueva: true })}
+              onEditar={pedirEditar}
+              onEliminar={pedirEliminar}
             />
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Modales */}
-      <UIModalAgregarArea 
-        isOpen={isAddModalOpen} 
-        onClose={() => setIsAddModalOpen(false)} 
+      <UIModalArea
+        isOpen={modalNueva}
         servicios={servicios}
-        onSuccess={refreshAreas}
+        pisos={pisos}
+        servicioInicial={actual?.id ?? null}
+        onClose={(guardada) => {
+          setModalNueva(false);
+          if (guardada) alGuardar(guardada, { nueva: true });
+        }}
       />
-
-      <UIModalEditarArea 
-        isOpen={isEditModalOpen} 
-        onClose={() => setIsEditModalOpen(false)} 
-        area={selectedArea}
+      <UIModalArea
+        isOpen={edicionAbierta}
+        area={editando}
         servicios={servicios}
-        onSuccess={refreshAreas}
+        pisos={pisos}
+        onClose={(guardada) => {
+          setEdicionAbierta(false);
+          if (guardada) alGuardar(guardada, { nueva: false });
+        }}
       />
-
-      <UIModalEliminarArea 
-        isOpen={isDeleteModalOpen} 
-        onClose={() => setIsDeleteModalOpen(false)} 
-        area={selectedArea}
-        onSuccess={refreshAreas}
+      <UIModalEliminarArea
+        isOpen={confirmarAbierto}
+        area={eliminando}
+        onClose={() => setConfirmarAbierto(false)}
+        onSuccess={(borrada) => {
+          invalidateConfigCache("/v1/areas");
+          setAreas((prev) => prev.filter((a) => a.id !== borrada.id));
+        }}
       />
     </div>
-  )
+  );
+}
+
+function PuntoNivel({ criticidad, className }) {
+  return (
+    <span
+      className={cn("h-2 w-2 flex-none rounded-full", className)}
+      style={{ background: estiloNivel(nivelDe({ criticidad })).punto }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** Columna izquierda (escritorio): servicios con su número de áreas. */
+function ListaServicios({ grupos, actual, onElegir }) {
+  const lista = useRef(null);
+
+  // Si el servicio elegido queda fuera de la parte visible (p. ej. tras crear un área en él), se trae a la vista
+  useEffect(() => {
+    const contenedor = lista.current;
+    const activo = contenedor?.querySelector('[aria-current="true"]');
+    if (!contenedor || !activo) return;
+    // La lista es `relative`, así que offsetTop ya se mide desde su borde
+    const arriba = activo.offsetTop;
+    const abajo = arriba + activo.offsetHeight;
+    if (arriba < contenedor.scrollTop || abajo > contenedor.scrollTop + contenedor.clientHeight) {
+      contenedor.scrollTop = arriba - (contenedor.clientHeight - activo.offsetHeight) / 2;
+    }
+  }, [actual?.id]);
+
+  return (
+    <nav aria-label="Servicios" className={cn(PANEL, ALTO_PANEL, "hidden flex-col overflow-hidden lg:flex")}>
+      <div className="flex items-baseline justify-between border-b border-[#EEF1F4] px-[18px] pb-3 pt-4 text-[13px] font-semibold text-[#566375]">
+        <span>Servicios con áreas</span>
+        <span className="tabular-nums">{grupos.length}</span>
+      </div>
+      <ul
+        ref={lista}
+        className="relative min-h-0 flex-1 overflow-y-auto p-1.5 [scrollbar-color:#CBD3DC_transparent] [scrollbar-width:thin]"
+      >
+        {grupos.map((g) => {
+          const activo = g.id === actual?.id;
+          const cantidad = g.visibles.length;
+          return (
+            <li key={g.id}>
+              <button
+                type="button"
+                onClick={() => onElegir(g.id)}
+                aria-current={activo ? "true" : undefined}
+                className={cn(
+                  "grid w-full grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-3 rounded-[10px] px-3 py-2.5 text-left transition-colors duration-150",
+                  activo ? "bg-[#EEF4FF]" : "hover:bg-[#F4F6F9]",
+                  ENFOQUE
+                )}
+              >
+                <PuntoNivel criticidad={g.criticidad} />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-sm font-semibold text-[#0F172A]" title={g.nombre}>
+                    {g.nombre}
+                  </span>
+                  <span className={cn("text-xs", g.parcial ? "text-[#1D4ED8]" : "text-[#566375]")}>
+                    {g.parcial
+                      ? cantidad === g.areas.length
+                        ? plural(cantidad, "área coincide", "áreas coinciden")
+                        : `${cantidad} de ${plural(g.areas.length, "área", "áreas")} ${cantidad === 1 ? "coincide" : "coinciden"}`
+                      : `${formatoSede(g.sede) ?? "Sin sede"} · ${plural(g.equipos, "equipo", "equipos")}`}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "inline-flex h-[22px] min-w-7 items-center justify-center rounded-full px-[7px] text-xs font-bold tabular-nums",
+                    activo ? "bg-[#DCE7FE] text-[#1D4ED8]" : "bg-[#F1F4F7] text-[#475467]"
+                  )}
+                >
+                  <span className="sr-only">{plural(cantidad, "área", "áreas")}: </span>
+                  {cantidad}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/** En pantallas angostas la lista de servicios se vuelve un selector. */
+function SelectorServicioMovil({ grupos, actual, onElegir }) {
+  return (
+    <div className="flex flex-col gap-1.5 lg:hidden">
+      <label htmlFor="area-servicio-movil" className="text-sm font-semibold text-[#0F172A]">
+        Servicio
+      </label>
+      <Select value={actual ? String(actual.id) : ""} onValueChange={onElegir}>
+        <SelectTrigger id="area-servicio-movil" className={cn(ESTILO_SELECTOR, "bg-white")}>
+          <SelectValue placeholder="Elegir servicio" />
+        </SelectTrigger>
+        <SelectContent className="max-h-[60vh] rounded-xl">
+          {grupos.map((g) => (
+            <SelectItem key={g.id} value={String(g.id)} className="rounded-lg">
+              <PuntoNivel criticidad={g.criticidad} />
+              {g.nombre}
+              <span className="text-xs tabular-nums text-[#566375]">· {g.visibles.length}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** Columna derecha: encabezado del servicio, alta en línea y sus áreas. */
+function PanelServicio({ grupo, pisos, recientes, busqueda, onCreada, onEditar, onEliminar }) {
+  const [agregando, setAgregando] = useState(false);
+  const estilo = estiloNivel(nivelDe(grupo));
+  const sede = formatoSede(grupo.sede);
+
+  const ordenadas = useMemo(
+    () =>
+      grupo.visibles.slice().sort((a, b) => {
+        const ra = recientes.indexOf(a.id);
+        const rb = recientes.indexOf(b.id);
+        if (ra !== -1 || rb !== -1) return (ra === -1 ? Infinity : ra) - (rb === -1 ? Infinity : rb);
+        return (Number(b.total_equipos) || 0) - (Number(a.total_equipos) || 0) || porNombre(a, b);
+      }),
+    [grupo.visibles, recientes]
+  );
+  const maximo = Math.max(1, ...grupo.visibles.map((a) => Number(a.total_equipos) || 0));
+  const vacias = grupo.areas.filter((a) => !Number(a.total_equipos)).length;
+
+  let pie;
+  if (grupo.parcial) {
+    pie =
+      grupo.visibles.length === grupo.areas.length
+        ? `Todas sus áreas coinciden con “${busqueda}”.`
+        : `Mostrando ${grupo.visibles.length} de ${plural(grupo.areas.length, "área", "áreas")}: las que coinciden con “${busqueda}”.`;
+  } else if (vacias) {
+    pie = `${plural(vacias, "área no tiene", "áreas no tienen")} equipos: se pueden eliminar.`;
+  } else {
+    pie = "Todas las áreas tienen al menos un equipo.";
+  }
+
+  return (
+    <section aria-labelledby="area-servicio-titulo" className={cn(PANEL, ALTO_PANEL, "flex flex-col overflow-hidden")}>
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EEF1F4] px-5 pb-[18px] pt-5 sm:px-6">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h2 id="area-servicio-titulo" className="break-words text-xl font-bold leading-tight tracking-[-0.01em]">
+            {grupo.nombre}
+          </h2>
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[13px] text-[#566375]">
+            <span
+              className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold"
+              style={{ background: estilo.fondo, color: estilo.color }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: estilo.punto }} aria-hidden="true" />
+              Criticidad {estilo.nombre.toLowerCase()}
+            </span>
+            <span>Responder en {estilo.plazo}</span>
+            {sede && <span>{sede}</span>}
+            <span className="tabular-nums">
+              {plural(grupo.areas.length, "área", "áreas")} · {plural(grupo.equipos, "equipo", "equipos")}
+            </span>
+          </div>
+        </div>
+        {!agregando && (
+          <button type="button" onClick={() => setAgregando(true)} className={cn(BOTON_SECUNDARIO, "h-10 px-3.5 text-sm")}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Agregar área aquí
+          </button>
+        )}
+      </div>
+
+      {agregando && (
+        <AltaEnLinea grupo={grupo} pisos={pisos} onCreada={onCreada} onCerrar={() => setAgregando(false)} />
+      )}
+
+      <div
+        aria-hidden="true"
+        className="hidden h-[42px] grid-cols-[minmax(0,1fr)_110px_180px_76px] items-center gap-4 border-b border-[#EEF1F4] px-6 text-[13px] font-semibold text-[#566375] sm:grid"
+      >
+        <span>Área</span>
+        <span>Piso</span>
+        <span>Equipos</span>
+        <span className="text-right">Acciones</span>
+      </div>
+
+      <ul className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:#CBD3DC_transparent] [scrollbar-width:thin]">
+        {ordenadas.map((a) => {
+          const equipos = Number(a.total_equipos) || 0;
+          const piso = formatoPiso(a.piso_nombre);
+          const nueva = recientes.includes(a.id);
+          return (
+            <li
+              key={a.id}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-[#F1F4F7] px-5 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC] sm:min-h-[52px] sm:grid-cols-[minmax(0,1fr)_110px_180px_76px] sm:px-6"
+            >
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="break-words text-[15px] font-semibold text-[#0F172A]">{a.name}</span>
+                  {nueva && (
+                    <span className="inline-flex h-5 items-center rounded-full bg-[#ECFDF3] px-[7px] text-[11px] font-bold text-[#067647]">
+                      Nueva
+                    </span>
+                  )}
+                </span>
+                <span className="text-[13px] text-[#566375] sm:hidden">
+                  {piso ?? "Sin piso"} · {plural(equipos, "equipo", "equipos")}
+                </span>
+              </div>
+              <span className={cn("hidden text-sm sm:block", piso ? "text-[#0F172A]" : "text-[#66727F]")}>
+                {piso ?? "Sin piso"}
+              </span>
+              <span className="hidden items-center gap-2.5 sm:flex">
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EEF1F4]" aria-hidden="true">
+                  <span
+                    className="block h-full rounded-full bg-[#2563EB]"
+                    style={{ width: `${Math.round((equipos / maximo) * 100)}%` }}
+                  />
+                </span>
+                <span
+                  className={cn(
+                    "w-9 text-right text-sm font-semibold tabular-nums",
+                    equipos ? "text-[#0F172A]" : "text-[#66727F]"
+                  )}
+                >
+                  {enteros.format(equipos)}
+                  <span className="sr-only"> {equipos === 1 ? "equipo" : "equipos"}</span>
+                </span>
+              </span>
+              <span className="flex justify-end gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => onEditar(a)}
+                  className={BOTON_ICONO}
+                  aria-label={`Editar ${a.name}`}
+                  title="Editar"
+                >
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEliminar(a)}
+                  className={cn(BOTON_ICONO, "hover:bg-[#FEF3F2] hover:text-[#B42318]")}
+                  aria-label={`Eliminar ${a.name}`}
+                  title={equipos ? "Tiene equipos: no se puede eliminar" : "Eliminar"}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="border-t border-[#EEF1F4] bg-[#FAFBFC] px-5 py-3 text-[13px] text-[#566375] sm:px-6">{pie}</p>
+    </section>
+  );
+}
+
+/**
+ * Alta rápida dentro del servicio que se está viendo. Queda abierta después de guardar
+ * para poder agregar varias seguidas (por ejemplo, cubículos).
+ */
+function AltaEnLinea({ grupo, pisos, onCreada, onCerrar }) {
+  const [nombre, setNombre] = useState("");
+  const [pisoId, setPisoId] = useState(SIN_PISO);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const campo = useRef(null);
+
+  const pisosConNumero = useMemo(
+    () => pisos.filter((pi) => formatoPiso(pi.name)).sort((a, b) => numeroDe(a.name) - numeroDe(b.name)),
+    [pisos]
+  );
+  const sede = formatoSede(grupo.sede);
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    const limpio = nombre.trim().replace(/\s+/g, " ");
+    if (!limpio) {
+      setError("Escribe el nombre del área.");
+      campo.current?.focus();
+      return;
+    }
+    if (grupo.areas.some((a) => normalizar(a.name).trim() === normalizar(limpio))) {
+      setError(`Ya existe un área con ese nombre en ${grupo.nombre}.`);
+      campo.current?.focus();
+      return;
+    }
+    setEnviando(true);
+    try {
+      const res = await httpService.post("/v1/areas", {
+        name: limpio,
+        servicio_id: grupo.id,
+        piso_id: pisoId === SIN_PISO ? null : Number(pisoId),
+      });
+      if (!res.data.success) throw new Error(res.data.message);
+      onCreada(res.data.data);
+      setNombre("");
+      setAviso(`${limpio} quedó creada. Escribe la siguiente o cierra con Cancelar.`);
+      campo.current?.focus();
+    } catch (err) {
+      console.error("Error al crear área:", err);
+      const mensaje = err.response?.data?.errors?.name?.[0];
+      if (mensaje?.startsWith("Ya existe")) {
+        setError(mensaje);
+      } else {
+        toast.error(err.response?.data?.message || "No se pudo crear el área");
+      }
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={guardar}
+      onKeyDown={(e) => e.key === "Escape" && onCerrar()}
+      noValidate
+      className="flex flex-col gap-2 border-b border-[#EEF1F4] bg-[#F8FAFC] px-5 py-3.5 sm:px-6"
+    >
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <label htmlFor="area-nueva-nombre" className="sr-only">
+          Nombre del área
+        </label>
+        <Input
+          ref={campo}
+          id="area-nueva-nombre"
+          value={nombre}
+          onChange={(e) => {
+            setNombre(e.target.value);
+            setError("");
+            setAviso("");
+          }}
+          placeholder="Nombre de la nueva área"
+          maxLength={100}
+          autoFocus
+          autoComplete="off"
+          aria-invalid={error ? true : undefined}
+          aria-describedby="area-nueva-nota"
+          className={cn(ESTILO_CAMPO, "h-10 min-w-0 flex-1")}
+        />
+        <label htmlFor="area-nueva-piso" className="sr-only">
+          Piso
+        </label>
+        <Select value={pisoId} onValueChange={setPisoId}>
+          <SelectTrigger id="area-nueva-piso" className={cn(ESTILO_SELECTOR, "data-[size=default]:h-10 sm:w-[140px]")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl">
+            <SelectItem value={SIN_PISO} className="rounded-lg">
+              Sin piso
+            </SelectItem>
+            {pisosConNumero.map((pi) => (
+              <SelectItem key={pi.id} value={String(pi.id)} className="rounded-lg">
+                {formatoPiso(pi.name)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex gap-2">
+          <button type="submit" disabled={enviando} className={cn(BOTON_PRIMARIO, "h-10 flex-1 px-4 text-sm sm:flex-none")}>
+            {enviando ? "Guardando…" : "Guardar"}
+          </button>
+          <button type="button" onClick={onCerrar} className={cn(BOTON_SECUNDARIO, "h-10 flex-1 px-3.5 text-sm sm:flex-none")}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+      <p
+        id="area-nueva-nota"
+        aria-live="polite"
+        className={cn("text-[13px]", error ? "text-[#B42318]" : aviso ? "text-[#067647]" : "text-[#566375]")}
+      >
+        {error || aviso || `Se crea dentro de ${grupo.nombre}${sede ? ` (${sede})` : ""}.`}
+      </p>
+    </form>
+  );
 }

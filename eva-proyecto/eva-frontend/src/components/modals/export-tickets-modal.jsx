@@ -21,7 +21,7 @@ import {
 import httpService from "@/services/httpService";
 
 // Misma tipografía que el dashboard (el diálogo se monta en un portal, fuera del contenedor).
-const FONT_UI = '"Public Sans", system-ui, "Segoe UI", Roboto, sans-serif';
+const FONT_UI = '"Figtree", system-ui, "Segoe UI", Roboto, sans-serif';
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 // Tipo de ticket = ordenes.subproceso_id. `archivo` es el nombre sin tildes para el nombre del Excel.

@@ -555,7 +555,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
                 <Text style={styles.dataTableCell}>{mant.status === 1 ? 'Completado' : 'Pendiente'}</Text>
                 <Text style={styles.dataTableCell}>
                   {mant.file ? (
-                    <Link src={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/api/storage/mantenimientos/${mant.file}`} style={styles.link}>Ver</Link>
+                    <Link src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/api/storage/mantenimientos/${mant.file}`} style={styles.link}>Ver</Link>
                   ) : (
                     'Sin archivo'
                   )}
@@ -663,7 +663,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
 
                     if (archivos.length === 0) return 'Sin archivo';
 
-                    const base = import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001';
+                    const base = import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001';
 
                     return archivos.map((a, i) => (
                       <Link
@@ -709,7 +709,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
                 <Text style={[styles.dataTableCell, { flex: 1 }]}>
                   {correctivo.file ? (
                     <Link 
-                      src={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/correctivos_generales/${correctivo.file.split('/').pop()}`}
+                      src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/correctivos_generales/${correctivo.file.split('/').pop()}`}
                       style={styles.link}
                     >
                       Ver
@@ -753,7 +753,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
                 <Text style={styles.dataTableCell}>
                   {obs.file ? (
                     <Link 
-                      src={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/api/storage/observaciones/${obs.file}`}
+                      src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/api/storage/observaciones/${obs.file}`}
                       style={styles.link}
                     >
                       Ver
@@ -801,7 +801,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
                 <Text style={styles.dataTableCell}>
                   {cont.file ? (
                     <Link 
-                      src={`${import.meta.env.VITE_API_BASE_URL || 'http://api.eva2.huv.gov.co'}/storage/contingencias/${cont.file}`}
+                      src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://api.eva2.huv.gov.co'}/storage/contingencias/${cont.file}`}
                       style={styles.link}
                     >
                       Ver
@@ -838,7 +838,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
                 <Text style={styles.dataTableCell}>{safeValue(doc.fecha_documento)}</Text>
                 <Text style={styles.dataTableCell}>
                   {doc.vinculo ? (
-                    <Link src={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/api/storage/equipos/archivos/${doc.vinculo}`} style={styles.link}>
+                    <Link src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/api/storage/equipos/archivos/${doc.vinculo}`} style={styles.link}>
                       Ver
                     </Link>
                   ) : (
@@ -878,7 +878,7 @@ const EquipmentModalReplicaPDF = ({ data }) => {
             <Text style={styles.tableCellData}>
               {data?.selectedGuideInfo ? (
                 <Link 
-                  src={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001'}/storage/guias/${data.selectedGuideInfo.file}`} 
+                  src={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001'}/storage/guias/${data.selectedGuideInfo.file}`} 
                   style={styles.link}
                 >
                   {data.selectedGuideInfo.name}

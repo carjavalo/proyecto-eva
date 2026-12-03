@@ -429,7 +429,9 @@ function generateRequestId() {
  * Obtener clave de Circuit Breaker para un endpoint
  */
 function getCircuitBreakerKey(config) {
-  const url = new URL(config.url, config.baseURL || API_CONFIG.API_URL);
+  // La base puede ser relativa ("/api") en desarrollo: se resuelve contra el origen actual
+  const base = new URL(config.baseURL || API_CONFIG.API_URL, window.location.origin);
+  const url = new URL(config.url, base);
   const pathname = url.pathname;
 
   // Agrupar por patrón de endpoint

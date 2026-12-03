@@ -1,31 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import httpService from "../services/httpService";
 import { cachedGet, invalidateConfigCache } from "../services/configDataCache";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
-  Edit,
-  Trash2,
-  Plus,
-  Search,
-  Package,
-  Eye,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Loader2,
-  Boxes,
-} from "lucide-react";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,22 +21,176 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-// Importar componentes comunes
-import Pagination from "@/components/common/Pagination";
-import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
+import { Plus, Search, Package, PackageCheck, Eye, Pencil, Trash2, Ellipsis, RotateCw } from "lucide-react";
 import UIModalMateriales from "@/components/modals/ui-modal-materiales";
+import { STOCK_BAJO, ESTADOS_STOCK as ESTADOS, estadoDe, pesos, numero } from "@/utils/estadoStock";
 import { toast } from "sonner";
 
+// La vista ordena y filtra en el navegador, así que trae el catálogo completo por bloques
+const POR_PAGINA_API = 500;
+// Tarjetas que se muestran de entrada; el resto aparece con "Mostrar más"
+const TARJETAS_POR_TANDA = 24;
+
+const SOMBRA_TARJETA = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
+const ENFOQUE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]";
+
+// Compara sin tildes ni mayúsculas ("tuberia" encuentra "Tubería")
+const normalizar = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+const enteros = new Intl.NumberFormat("es-CO");
+
+const FILTROS = [
+  { clave: "todos", etiqueta: "Todos" },
+  { clave: "disponible", etiqueta: "Disponibles" },
+  { clave: "bajo", etiqueta: "Stock bajo" },
+  { clave: "agotado", etiqueta: "Agotados" },
+];
+
+// Laravel responde 422 con { errors: { campo: ["mensaje"] } }; se muestra el primer mensaje concreto
+const mensajeDeError = (error, respaldo) => {
+  const errores = error.response?.data?.errors;
+  const primero = errores && Object.values(errores).flat()[0];
+  return primero || error.response?.data?.message || respaldo;
+};
+
+async function cargarCatalogo() {
+  const params = { per_page: POR_PAGINA_API, sort_by: "nombre", sort_order: "asc" };
+  const primera = await cachedGet("/v1/materiales", { ...params, page: 1 });
+  if (!primera?.success) throw new Error(primera?.message || "Respuesta inesperada del servidor");
+
+  let items = primera.data?.data ?? [];
+  const paginas = Number(primera.data?.total_pages) || 1;
+  if (paginas > 1) {
+    const resto = await Promise.all(
+      Array.from({ length: paginas - 1 }, (_, i) => cachedGet("/v1/materiales", { ...params, page: i + 2 }))
+    );
+    resto.forEach((res) => {
+      items = items.concat(res?.data?.data ?? []);
+    });
+  }
+  return items;
+}
+
+function TarjetaMaterial({ material, onVer, onEditar, onEliminar }) {
+  const estado = ESTADOS[material.estado];
+
+  return (
+    <article className={`flex flex-col overflow-hidden rounded-[18px] border border-[#E6EAEF] bg-white ${SOMBRA_TARJETA}`}>
+      <div className="flex items-start justify-between gap-2 pb-3 pl-4 pr-3.5 pt-3.5" style={{ background: estado.banda }}>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="break-words text-base font-bold leading-[1.3] text-[#0F172A]">{material.nombre}</h2>
+          <span className="text-[13px] tabular-nums text-[#566375]">{material.codigo || "Sin código"}</span>
+        </div>
+        {/* modal={false}: al abrir el diálogo de ver/eliminar desde el menú, Radix no deja la página sin clics */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Más acciones para ${material.nombre}`}
+              className={`inline-flex h-8 w-8 flex-none items-center justify-center rounded-[9px] text-[#566375] transition-colors duration-150 hover:bg-[rgba(15,23,42,0.06)] hover:text-[#0F172A] ${ENFOQUE}`}
+            >
+              <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[180px] rounded-xl">
+            <DropdownMenuItem onSelect={() => onVer(material)} className="gap-2 rounded-lg">
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              Ver detalle
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => onEliminar(material)}
+              className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Eliminar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <div className="flex flex-1 flex-col gap-3.5 px-4 pb-3.5 pt-3">
+        <p
+          className={`line-clamp-2 min-h-10 text-sm leading-[1.45] ${material.descripcion ? "text-[#566375]" : "text-[#66727F]"}`}
+          title={material.descripcion || undefined}
+        >
+          {material.descripcion || "Sin descripción"}
+        </p>
+
+        <div className="mt-auto grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-[#566375]">Existencia</span>
+            <span className="text-2xl font-bold leading-none tabular-nums text-[#0F172A]">
+              {enteros.format(material.cantidad)}
+            </span>
+            <span
+              className="inline-flex h-[22px] items-center gap-1.5 self-start whitespace-nowrap rounded-full px-2 text-xs font-semibold"
+              style={{ background: estado.fondo, color: estado.color }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: estado.punto }} aria-hidden="true" />
+              {estado.etiqueta}
+            </span>
+          </div>
+          <div className="flex flex-col items-end gap-1 text-right">
+            <span className="text-xs font-semibold text-[#566375]">Precio unitario</span>
+            {material.precio > 0 ? (
+              <>
+                <span className="text-[17px] font-semibold leading-[1.2] tabular-nums text-[#0F172A]">
+                  {pesos.format(material.precio)}
+                </span>
+                <span className="text-xs tabular-nums text-[#566375]">Valor {pesos.format(material.valor)}</span>
+              </>
+            ) : (
+              // El formulario guarda 0 cuando no se conoce el precio; "$ 0" se leería como gratis
+              <span className="text-[15px] font-semibold leading-[1.35] text-[#66727F]">Sin precio</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="px-4 pb-3.5 pt-2.5">
+        <button
+          type="button"
+          onClick={() => onEditar(material)}
+          className={`inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#DCE2E9] bg-white text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9] ${ENFOQUE}`}
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          Editar
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function TarjetaEsqueleto() {
+  return (
+    <div className={`overflow-hidden rounded-[18px] border border-[#E6EAEF] bg-white ${SOMBRA_TARJETA}`} aria-hidden="true">
+      <div className="flex animate-pulse flex-col gap-2 bg-[#F8FAFC] px-4 pb-3 pt-3.5">
+        <div className="h-4 w-36 rounded bg-[#E9EDF2]" />
+        <div className="h-3 w-16 rounded bg-[#EEF1F4]" />
+      </div>
+      <div className="flex animate-pulse flex-col gap-4 px-4 py-4">
+        <div className="h-3.5 w-full rounded bg-[#F1F5F9]" />
+        <div className="flex items-end justify-between">
+          <div className="h-7 w-12 rounded bg-[#E9EDF2]" />
+          <div className="h-5 w-20 rounded bg-[#F1F5F9]" />
+        </div>
+      </div>
+      <div className="px-4 pb-3.5 pt-1">
+        <div className="h-9 rounded-[10px] bg-[#F1F5F9]" />
+      </div>
+    </div>
+  );
+}
 
 export default function VistaMateriales() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
-
-  // Estados de ordenamiento
-  const [sortField, setSortField] = useState('id');
-  const [sortDirection, setSortDirection] = useState('desc');
+  const [filtro, setFiltro] = useState("todos");
+  const [visibles, setVisibles] = useState(TARJETAS_POR_TANDA);
 
   // Estados del Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -60,33 +199,35 @@ export default function VistaMateriales() {
 
   // Estado para confirmar eliminación
   const [itemToDelete, setItemToDelete] = useState(null);
+  // Se cierra aparte para que el nombre no desaparezca del diálogo mientras se anima el cierre
+  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
+  const pedirEliminar = (item) => {
+    setItemToDelete(item);
+    setConfirmarAbierto(true);
+  };
 
   const [materialesData, setMaterialesData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [totalItems, setTotalItems] = useState(0);
+  const [errorCarga, setErrorCarga] = useState(false);
 
-  // Cargar datos
   useEffect(() => {
     fetchData();
-  }, [searchTerm, currentPage, itemsPerPage, sortField, sortDirection]);
+  }, []);
+
+  // Al cambiar la búsqueda o el filtro se vuelve a la primera tanda de tarjetas
+  useEffect(() => {
+    setVisibles(TARJETAS_POR_TANDA);
+  }, [searchTerm, filtro]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await cachedGet("/v1/materiales", {
-          search: searchTerm,
-          page: currentPage,
-          per_page: itemsPerPage,
-          sort_by: sortField,
-          sort_order: sortDirection
-      });
-      if (res.success) {
-        setMaterialesData(res.data.data);
-        setTotalItems(res.data.total);
-      }
+      setMaterialesData(await cargarCatalogo());
+      setErrorCarga(false);
     } catch (error) {
-      console.error("Error al cargar datos:", error);
-      toast.error("Error al cargar los materiales");
+      console.error("Error al cargar materiales:", error);
+      setErrorCarga(true);
+      toast.error("No se pudieron cargar los materiales");
     } finally {
       setLoading(false);
     }
@@ -112,340 +253,331 @@ export default function VistaMateriales() {
   };
 
   const handleSave = async (newData) => {
+    const loadingToast = toast.loading(selectedItem ? "Guardando cambios…" : "Registrando material…");
     try {
-      const loadingToast = toast.loading(selectedItem ? "Actualizando..." : "Guardando...");
-
-      let response;
-      if (selectedItem) {
-        response = await httpService.put(`/v1/materiales/${selectedItem.id}`, newData);
-      } else {
-        response = await httpService.post("/v1/materiales", newData);
-      }
+      const response = selectedItem
+        ? await httpService.put(`/v1/materiales/${selectedItem.id}`, newData)
+        : await httpService.post("/v1/materiales", newData);
 
       if (response.data.success) {
-        toast.success(selectedItem ? "Actualizado correctamente" : "Creado correctamente", { id: loadingToast });
-        invalidateConfigCache('/v1/materiales');
+        toast.success(selectedItem ? "Cambios guardados" : "Material registrado", { id: loadingToast });
+        invalidateConfigCache("/v1/materiales");
         fetchData();
         setIsModalOpen(false);
+      } else {
+        toast.dismiss(loadingToast);
       }
     } catch (error) {
       console.error("Error al guardar:", error);
-      toast.error(error.response?.data?.message || "Error al guardar el registro");
+      toast.error(mensajeDeError(error, "No se pudo guardar el material"), { id: loadingToast });
     }
-  };
-
-  const handleDeleteRequest = (item) => {
-    setItemToDelete(item);
   };
 
   const confirmDelete = async () => {
+    const material = itemToDelete;
+    const loadingToast = toast.loading("Eliminando material…");
     try {
-      const loadingToast = toast.loading("Eliminando material...");
-      const response = await httpService.delete(`/v1/materiales/${itemToDelete.id}`);
+      const response = await httpService.delete(`/v1/materiales/${material.id}`);
       if (response.data.success) {
-        toast.success("Material eliminado correctamente", { id: loadingToast });
-        setItemToDelete(null);
-        invalidateConfigCache('/v1/materiales');
+        toast.success("Material eliminado", { id: loadingToast });
+        invalidateConfigCache("/v1/materiales");
         fetchData();
+      } else {
+        toast.dismiss(loadingToast);
       }
     } catch (error) {
       console.error("Error al eliminar:", error);
-      toast.error("Error al eliminar el material");
-      setItemToDelete(null);
+      toast.error(mensajeDeError(error, "No se pudo eliminar el material"), { id: loadingToast });
+    } finally {
+      setConfirmarAbierto(false);
     }
   };
 
-  // Función para manejar ordenamiento
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-  };
+  const materiales = useMemo(
+    () =>
+      materialesData.map((m) => {
+        const cantidad = numero(m.cantidad);
+        const precio = numero(m.precio_unitario);
+        return { ...m, cantidad, precio, valor: cantidad * precio, estado: estadoDe(cantidad) };
+      }),
+    [materialesData]
+  );
 
-  // Función para obtener icono de ordenamiento
-  const getSortIcon = (field) => {
-    if (sortField !== field) {
-      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
-    }
-    return sortDirection === 'asc'
-      ? <ArrowUp className="w-3.5 h-3.5 text-violet-500" />
-      : <ArrowDown className="w-3.5 h-3.5 text-violet-500" />;
-  };
+  const conteos = useMemo(() => {
+    const base = { todos: materiales.length, disponible: 0, bajo: 0, agotado: 0 };
+    materiales.forEach((m) => {
+      base[m.estado] += 1;
+    });
+    return base;
+  }, [materiales]);
 
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
+  const valorInventario = useMemo(() => materiales.reduce((total, m) => total + m.valor, 0), [materiales]);
 
-  // Helper para formatear moneda
-  const formatCurrency = (value) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      minimumFractionDigits: 0
-    }).format(value);
-  };
+  const consulta = normalizar(searchTerm.trim());
+  const hayBusqueda = consulta.length > 0;
 
-  if (loading && materialesData.length === 0) {
-    return <ConfigPageSkeleton columns={6} rows={6} accentColor="violet" />;
+  const filtrados = useMemo(
+    () =>
+      materiales
+        .filter((m) => filtro === "todos" || m.estado === filtro)
+        .filter(
+          (m) =>
+            !hayBusqueda ||
+            normalizar(m.nombre).includes(consulta) ||
+            normalizar(m.codigo).includes(consulta) ||
+            normalizar(m.descripcion).includes(consulta)
+        )
+        .sort(
+          (a, b) =>
+            ESTADOS[a.estado].rank - ESTADOS[b.estado].rank ||
+            // numeric: "Tornillo 8" va antes que "Tornillo 10"
+            String(a.nombre ?? "").localeCompare(String(b.nombre ?? ""), "es", { numeric: true })
+        ),
+    [materiales, filtro, consulta, hayBusqueda]
+  );
+
+  const enPantalla = filtrados.slice(0, visibles);
+  const restantes = filtrados.length - enPantalla.length;
+
+  const cargandoPrimeraVez = loading && materialesData.length === 0;
+  const sinResultados = !cargandoPrimeraVez && !errorCarga && filtrados.length === 0;
+  const mostrarNuevo = !cargandoPrimeraVez && !hayBusqueda && filtro === "todos" && restantes === 0;
+
+  let VacioIcono = Package;
+  let vacioTitulo = "Aún no hay materiales";
+  let vacioTexto = "Registra los materiales que usa el equipo de mantenimiento para llevar su existencia y su precio.";
+  if (hayBusqueda) {
+    VacioIcono = Search;
+    vacioTitulo = `Sin resultados para “${searchTerm.trim()}”`;
+    const ejemplo = materiales.find((m) => m.codigo)?.codigo;
+    vacioTexto = `Ningún material coincide. Prueba con otra palabra${ejemplo ? ` o con el código (por ejemplo ${ejemplo})` : ""}.`;
+  } else if (filtro === "agotado") {
+    VacioIcono = PackageCheck;
+    vacioTitulo = "No hay materiales agotados";
+    vacioTexto = "Todos los materiales del catálogo tienen existencia.";
+  } else if (filtro === "bajo") {
+    VacioIcono = PackageCheck;
+    vacioTitulo = "Ningún material tiene stock bajo";
+    vacioTexto = `Aquí aparecen los materiales que quedan con ${STOCK_BAJO} unidades o menos.`;
+  } else if (filtro === "disponible") {
+    vacioTitulo = "No hay materiales disponibles";
+    vacioTexto = `Aquí aparecen los materiales con más de ${STOCK_BAJO} unidades.`;
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
-
-      {/* ── PAGE HEADER ── */}
-      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white border border-slate-100 rounded-2xl  text-violet-600">
-            <Package className="w-8 h-8" />
+    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
+      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+        {/* ── Encabezado ── */}
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
+            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+              <Package className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Materiales</h1>
+              <p className="max-w-[64ch] text-[15px] leading-normal text-[#566375]">
+                Catálogo de materiales para mantenimiento. Los que se están acabando se ven primero, con la tarjeta
+                resaltada.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
-              Gestión de Materiales
-            </h1>
-            <p className="text-slate-500 mt-2 max-w-lg text-sm">
-              Administración de inventario y materiales del sistema EVA.
-            </p>
-          </div>
-        </div>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className={`inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-[18px] text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.12),0_4px_12px_rgba(37,99,235,0.18)] transition-colors duration-150 hover:bg-[#1D4ED8] ${ENFOQUE}`}
+          >
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Nuevo material
+          </button>
+        </header>
 
-        {/* Summary Stat Card */}
-        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
-          <div className="bg-violet-100 p-3 rounded-2xl">
-            <Boxes className="h-8 w-8 text-violet-600" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Materiales</p>
-            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Barra de Controles y Búsqueda */}
-        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
-          <div className="relative flex-grow w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+        {/* ── Búsqueda y filtros ── */}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative block min-w-0 flex-[1_1_300px]">
+            <span className="sr-only">Buscar material</span>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
+              aria-hidden="true"
+            />
             <Input
-              placeholder="Buscar material por nombre o código..."
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-violet-500 text-sm shadow-inner"
+              placeholder="Buscar por nombre, código o descripción…"
+              className="h-11 rounded-xl border-[#DCE2E9] bg-white pl-[42px] pr-3.5 text-base text-[#0F172A] shadow-none placeholder:text-[#66727F] focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25 md:text-[15px]"
             />
+          </label>
+
+          <div aria-label="Filtrar por existencia" className="inline-flex flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1">
+            {FILTROS.map(({ clave, etiqueta }) => {
+              const activo = filtro === clave;
+              const estado = ESTADOS[clave];
+              return (
+                <button
+                  key={clave}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setFiltro(clave)}
+                  className={`inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150 ${ENFOQUE} ${
+                    activo
+                      ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]"
+                      : "text-[#475467] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {estado && (
+                    <span className="h-2 w-2 rounded-full" style={{ background: estado.punto }} aria-hidden="true" />
+                  )}
+                  {etiqueta}
+                  <span className="text-xs font-semibold tabular-nums text-[#566375]">{conteos[clave]}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Items por página */}
-          <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
-            <span className="hidden sm:inline">Mostrar</span>
-            <Select
-              value={itemsPerPage.toString()}
-              onValueChange={(value) => {
-                setItemsPerPage(Number(value));
-                setCurrentPage(1);
-              }}
-            >
-              <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl">
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button
-            onClick={handleOpenAdd}
-            className="bg-violet-600 hover:bg-violet-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12 shadow-lg shadow-violet-100 transition-all font-bold w-full lg:w-auto shrink-0"
-          >
-            <Plus className="w-5 h-5 font-bold" />
-            Agregar Material
-          </Button>
-        </div>
-
-        {/* Tabla de Resultados */}
-        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
-          {loading && materialesData.length > 0 && (
-            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
-              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
-            </div>
+          {materiales.length > 0 && (
+            <span className="text-sm tabular-nums text-[#566375]">
+              Valor en inventario <span className="font-semibold text-[#0F172A]">{pesos.format(valorInventario)}</span>
+            </span>
           )}
-            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && materialesData.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
-              <thead>
-                <tr className="bg-white border-b border-slate-100">
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 w-36">
-                    <button onClick={() => handleSort('codigo')} className="flex items-center gap-1.5 hover:text-violet-600 transition-colors">
-                      Código {getSortIcon('codigo')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort('nombre')} className="flex items-center gap-1.5 hover:text-violet-600 transition-colors">
-                      Nombre {getSortIcon('nombre')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 hidden lg:table-cell">
-                    Descripción
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right w-36">
-                    <button onClick={() => handleSort('precio_unitario')} className="flex items-center gap-1.5 hover:text-violet-600 transition-colors ml-auto">
-                      Precio Unit. {getSortIcon('precio_unitario')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center w-24">
-                    <button onClick={() => handleSort('cantidad')} className="flex items-center gap-1.5 hover:text-violet-600 transition-colors mx-auto">
-                      Stock {getSortIcon('cantidad')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right w-40">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={`skel-${i}`} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-5 w-16 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-32 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4 hidden lg:table-cell"><div className="h-4 w-44 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4 text-right"><div className="h-4 w-20 bg-slate-100 rounded ml-auto" /></td>
-                      <td className="px-6 py-4 text-center"><div className="h-5 w-12 bg-slate-100 rounded-full mx-auto" /></td>
-                      <td className="px-6 py-4 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
-                    </tr>
-                  ))
-                ) : materialesData.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="h-64 text-center">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <Package className="h-16 w-16 text-slate-100" />
-                        <span className="text-slate-400 font-medium italic">No se encontraron materiales</span>
-                        {searchTerm && (
-                          <span className="text-xs text-slate-300">Intenta con otro término de búsqueda</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  materialesData.map((item) => (
-                    <tr key={item.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
-                      <td className="px-6 py-4">
-                        <span className="px-2.5 py-1 bg-violet-50 text-violet-700 text-xs font-mono font-bold rounded-lg border border-violet-100/50">
-                          {item.codigo}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-violet-50 flex items-center justify-center text-violet-600 font-bold border border-violet-100/50 group-hover:scale-110 transition-transform">
-                            <Package className="w-4 h-4" />
-                          </div>
-                          <span className="font-bold text-slate-700 uppercase tracking-wide">{item.nombre}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 hidden lg:table-cell">
-                        <span className="text-xs text-slate-400 line-clamp-1" title={item.descripcion}>
-                          {item.descripcion || <span className="italic">Sin descripción</span>}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <span className="font-mono text-sm font-semibold text-slate-700">
-                          {formatCurrency(item.precio_unitario || 0)}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <Badge className={`px-2.5 py-1 rounded-lg font-bold text-xs ${
-                          item.cantidad > 5
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-100 hover:bg-emerald-100"
-                            : "bg-rose-50 text-rose-700 border border-rose-100 hover:bg-rose-100"
-                        }`}>
-                          {item.cantidad}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2 transition-opacity">
-                          <button
-                            onClick={() => handleOpenView(item)}
-                            className="p-2 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
-                            title="Ver detalles"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEdit(item)}
-                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
-                            title="Editar"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteRequest(item)}
-                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
-                            title="Eliminar"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-
-          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              itemsPerPage={itemsPerPage}
-              onPageChange={(page) => setCurrentPage(page)}
-              showInfo={true}
-            />
-          </div>
         </div>
+
+        {/* ── Tarjetas ── */}
+        {errorCarga && materialesData.length === 0 ? (
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
+            <p className="text-base font-semibold">No se pudieron cargar los materiales</p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">
+              Revisa la conexión con el servidor e inténtalo de nuevo.
+            </p>
+            <button
+              type="button"
+              onClick={fetchData}
+              disabled={loading}
+              className={`mt-1.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:opacity-60 ${ENFOQUE}`}
+            >
+              <RotateCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              Reintentar
+            </button>
+          </div>
+        ) : sinResultados ? (
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
+              <VacioIcono className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </div>
+            <p className="text-base font-semibold">{vacioTitulo}</p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">{vacioTexto}</p>
+            {hayBusqueda ? (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className={`mt-1.5 inline-flex h-9 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] ${ENFOQUE}`}
+              >
+                Limpiar búsqueda
+              </button>
+            ) : (
+              conteos.todos === 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className={`mt-1.5 inline-flex h-10 items-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1D4ED8] ${ENFOQUE}`}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Nuevo material
+                </button>
+              )
+            )}
+          </div>
+        ) : (
+          <>
+            <div
+              className={`grid grid-cols-[repeat(auto-fill,minmax(min(100%,270px),1fr))] items-stretch gap-4 transition-opacity duration-200 ${
+                loading && !cargandoPrimeraVez ? "opacity-60" : "opacity-100"
+              }`}
+              aria-busy={loading}
+            >
+              {cargandoPrimeraVez
+                ? [0, 1, 2, 3].map((i) => <TarjetaEsqueleto key={i} />)
+                : enPantalla.map((material) => (
+                    <TarjetaMaterial
+                      key={material.id}
+                      material={material}
+                      onVer={handleOpenView}
+                      onEditar={handleOpenEdit}
+                      onEliminar={pedirEliminar}
+                    />
+                  ))}
+
+              {mostrarNuevo && (
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className={`flex min-h-[250px] flex-col items-center justify-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed border-[#CBD3DC] bg-transparent p-6 text-[#334155] transition-colors duration-150 hover:border-[#93B4FD] hover:bg-[#F5F8FF] hover:text-[#1E40AF] ${ENFOQUE}`}
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E3E8EE] bg-white">
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="text-[15px] font-semibold">Nuevo material</span>
+                  <span className="max-w-[24ch] text-center text-[13px] leading-snug text-[#566375]">
+                    El código se genera solo
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {restantes > 0 && (
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibles((n) => n + TARJETAS_POR_TANDA)}
+                  className={`inline-flex h-10 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-4 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9] ${ENFOQUE}`}
+                >
+                  Mostrar {Math.min(restantes, TARJETAS_POR_TANDA)} más
+                </button>
+                <span className="text-[13px] tabular-nums text-[#566375]">
+                  Viendo {enPantalla.length} de {filtrados.length}
+                </span>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
-      {/* AlertDialog para confirmar eliminación */}
-      <AlertDialog
-        open={!!itemToDelete}
-        onOpenChange={() => setItemToDelete(null)}
-      >
-        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+      {/* Confirmación de eliminación */}
+      <AlertDialog open={confirmarAbierto} onOpenChange={setConfirmarAbierto}>
+        <AlertDialogContent className="rounded-[20px] border-none shadow-2xl">
           <AlertDialogHeader>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-3 bg-red-50 rounded-2xl text-red-600">
-                <Trash2 className="w-6 h-6" />
+            <div className="mb-1 flex items-center gap-3">
+              <div className="rounded-[14px] bg-[#FEF3F2] p-3 text-[#B42318]">
+                <Trash2 className="h-6 w-6" aria-hidden="true" />
               </div>
-              <AlertDialogTitle className="text-xl font-bold text-slate-900">¿Confirmar Eliminación?</AlertDialogTitle>
+              <AlertDialogTitle className="text-xl font-bold text-[#0F172A]">
+                ¿Eliminar {itemToDelete?.nombre}?
+              </AlertDialogTitle>
             </div>
-            <AlertDialogDescription className="text-slate-500 leading-relaxed">
-              Estás a punto de eliminar permanentemente el material <span className="font-bold text-slate-800">{itemToDelete?.nombre}</span>.
-              Esta acción es irreversible.
+            <AlertDialogDescription className="leading-relaxed text-[#566375]">
+              El material {itemToDelete?.codigo ? `${itemToDelete.codigo} ` : ""}se borra del catálogo de forma
+              definitiva, junto con su existencia y su precio. Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="gap-3 mt-4">
-            <AlertDialogCancel onClick={() => setItemToDelete(null)} className="h-12 rounded-xl text-slate-500 border-slate-200">
-              Conservar Registro
-            </AlertDialogCancel>
+          <AlertDialogFooter className="mt-2 gap-3">
+            <AlertDialogCancel className="h-11 rounded-xl border-[#DCE2E9] text-[#0F172A]">Cancelar</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmDelete}
-              className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+              className="h-11 rounded-xl bg-[#D92D20] font-semibold text-white hover:bg-[#B42318]"
             >
-              Sí, Eliminar Definitivamente
+              Eliminar material
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Modal CRUD */}
+      {/* Modal crear / editar / ver */}
       <UIModalMateriales
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         mode={modalMode}
         data={selectedItem}
         onSave={handleSave}
+        onEdit={handleOpenEdit}
       />
     </div>
   );

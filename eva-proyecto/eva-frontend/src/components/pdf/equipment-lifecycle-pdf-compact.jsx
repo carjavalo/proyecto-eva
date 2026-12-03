@@ -271,7 +271,7 @@ const getImageUrl = (equipment) => {
   if (equipment.image_url) return equipment.image_url;
   if (equipment.image) {
     // Construir URL completa desde el campo image
-    return `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/equipos/images/${equipment.image}`;
+    return `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/equipos/images/${equipment.image}`;
   }
   return null;
 };

@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Http\Request;
@@ -29,6 +30,10 @@ class AppServiceProvider extends ServiceProvider
     {
         // Set default string length for MySQL compatibility
         Schema::defaultStringLength(191);
+
+        // En producción bloquea los comandos que borran la base completa
+        // (migrate:fresh, migrate:refresh, migrate:reset, migrate:rollback, db:wipe)
+        DB::prohibitDestructiveCommands(app()->isProduction());
 
         // Prevent lazy loading in production
         Model::preventLazyLoading(! app()->isProduction());

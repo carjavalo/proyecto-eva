@@ -557,7 +557,7 @@ const PreventiveModal = ({ isOpen, onOpenChange, equipoId, onSuccess }) => {
                         variant="outline"
                         size="sm"
                         onClick={() => {
-                          const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/mantenimientos/${record.file}`;
+                          const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/mantenimientos/${record.file}`;
                           window.open(fileUrl, '_blank', 'noopener,noreferrer');
                         }}
                         className="hover:bg-blue-50 hover:border-blue-300 px-3 py-2"

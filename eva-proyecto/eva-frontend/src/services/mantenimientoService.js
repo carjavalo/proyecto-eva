@@ -1,8 +1,8 @@
 // Servicio para manejar las llamadas a APIs de mantenimiento preventivo
 
 // Configuración base - Usar variables de entorno
-const API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/api`;
-const API_V1_URL = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/api/v1`;
+const API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/api`;
+const API_V1_URL = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/api/v1`;
 
 const mantenimientoService = {
   // Obtener cronograma de mantenimientos (datos mixtos para página principal)

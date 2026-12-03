@@ -1168,7 +1168,7 @@ export function EditEquipmentModal({
     }
 
     try {
-      const base = import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001";
+      const base = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001";
       const fileUrl = `${base}/storage/registros_sanitarios/${registroSeleccionado.archivo_pdf}`;
       const newWindow = window.open(fileUrl, "_blank");
       if (!newWindow) {
@@ -1193,7 +1193,7 @@ export function EditEquipmentModal({
     // Normalizamos para no duplicar el segmento ni servir 403.
     const raw = String(filename || '').replace(/^\/+/, '');
     const relPath = raw.startsWith('observaciones/') ? raw : `observaciones/${raw}`;
-    const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.146:8001';
+    const apiBase = import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.2.146:8001';
     const fileUrl = `${apiBase}/storage/${relPath}`;
 
     // Abrir en nueva ventana optimizada para visualización e impresión empresarial
@@ -1381,7 +1381,7 @@ export function EditEquipmentModal({
     const fileName = filename.replace(/^mantenimientos\//, "");
     
     // Construir URL del archivo de preventivo
-    const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
+    const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
     
     // Abrir directamente en nueva pestaña
     window.open(fileUrl, "_blank", "noopener,noreferrer");
@@ -1488,7 +1488,7 @@ export function EditEquipmentModal({
     const fileName = filename.replace(/^calibraciones\//, "");
     
     // Construir URL del archivo de calibración
-    const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/calibraciones/${fileName}`;
+    const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/calibraciones/${fileName}`;
     
     // Abrir directamente en nueva pestaña
     window.open(fileUrl, "_blank", "noopener,noreferrer");
@@ -1503,7 +1503,7 @@ export function EditEquipmentModal({
 
     // Construir URL del archivo de correctivo
     const filenameOnly = filename.split('/').pop();
-    const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/correctivos_generales/${filenameOnly}`;
+    const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/correctivos_generales/${filenameOnly}`;
     
     // Abrir directamente en nueva pestaña
     window.open(fileUrl, "_blank", "noopener,noreferrer");
@@ -1720,7 +1720,7 @@ export function EditEquipmentModal({
   const handleViewGuide = () => {
     // Usar la información guardada de la guía seleccionada
     if (selectedGuideInfo && selectedGuideInfo.file) {
-      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/guias/${selectedGuideInfo.file}`;
+      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/guias/${selectedGuideInfo.file}`;
       window.open(fileUrl, "_blank", "noopener,noreferrer");
     } else {
       toast.error("Archivo de la guía no disponible");
@@ -1809,7 +1809,7 @@ export function EditEquipmentModal({
 
     // Construir URL del archivo de repuesto (usar solo el nombre del archivo)
     const filenameOnly = filename.split('/').pop();
-    const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/equipos/repuestos/${filenameOnly}`;
+    const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/equipos/repuestos/${filenameOnly}`;
 
     // Abrir directamente en nueva pestaña
     window.open(fileUrl, "_blank", "noopener,noreferrer");
@@ -3189,7 +3189,7 @@ export function EditEquipmentModal({
                               variant="ghost"
                               size="sm"
                               onClick={() => {
-                                const baseUrl = import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001";
+                                const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001";
                                 window.open(`${baseUrl}/storage/ordenes_compra/${selectedOrderInfo.file}`, '_blank');
                               }}
                               className="text-blue-600 hover:bg-blue-100 h-7 w-7 p-0"
@@ -4601,7 +4601,7 @@ export function EditEquipmentModal({
                                   {correctivo.archivos && correctivo.archivos.map((arch) => (
                                     <a
                                       key={arch.id}
-                                      href={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/correctivos_generales/${arch.file}`}
+                                      href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/correctivos_generales/${arch.file}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       title={arch.titulo || arch.file}
@@ -5204,7 +5204,7 @@ export function EditEquipmentModal({
                                   <button
                                     type="button"
                                     title="Ver archivo de cierre"
-                                    onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/correctivos_generales/${ticket.file_cierre}`, '_blank')}
+                                    onClick={() => window.open(`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/correctivos_generales/${ticket.file_cierre}`, '_blank')}
                                     className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 underline"
                                   >
                                     <ExternalLink className="w-3 h-3" /> Ver

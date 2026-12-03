@@ -436,7 +436,7 @@ export default function GuidesPage() {
                               </span>
                               {guide.file && (
                                 <a
-                                  href={`${import.meta.env.VITE_API_BASE_URL || 'http://192.168.56.1:8001'}/storage/guias/${guide.file}`}
+                                  href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://192.168.56.1:8001'}/storage/guias/${guide.file}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 mt-0.5"

@@ -1,105 +1,84 @@
-"use client"
+"use client";
 
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
-import { Button } from "../ui/button"
-import { Badge } from "../ui/badge"
-import { AlertTriangle, Trash2 } from "lucide-react"
+import { useState, useEffect } from "react";
+import { toast } from "sonner";
+import { Trash2 } from "lucide-react";
+import httpService from "../../services/httpService";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 
-export default function UIModalEliminarContacto({ isOpen, onClose, contacto }) {
-  const handleConfirmDelete = () => {
-    console.log("Eliminando contacto:", contacto)
-    onClose()
-  }
+const enteros = new Intl.NumberFormat("es-CO");
 
-  const getTypeColor = (tipo) => {
-    switch (tipo) {
-      case "PROVEEDOR":
-        return "bg-blue-100 text-blue-800"
-      case "FABRICANTE":
-        return "bg-green-100 text-green-800"
-      case "REPRESENTANTE":
-        return "bg-purple-100 text-purple-800"
-      default:
-        return "bg-gray-100 text-gray-800"
+/**
+ * Eliminar es lógico en el backend (status 0): deja de ofrecerse para elegir, pero los vínculos
+ * con equipos no se borran. onSuccess(contacto) se llama después de eliminarlo.
+ */
+export default function UIModalEliminarContacto({ isOpen, onClose, contacto, onSuccess }) {
+  const [enviando, setEnviando] = useState(false);
+  // Se conserva el último contacto para que el texto no desaparezca mientras se anima el cierre
+  const [mostrado, setMostrado] = useState(contacto);
+  useEffect(() => {
+    if (contacto) setMostrado(contacto);
+  }, [contacto]);
+
+  const c = mostrado;
+  const equipos = Number(c?.total_equipos) || 0;
+
+  const eliminar = async () => {
+    if (!c?.id) return;
+    setEnviando(true);
+    try {
+      const res = await httpService.delete(`/v1/contactos/${c.id}`);
+      if (res.data.success) {
+        toast.success(`${c.name} ya no aparece en contactos`);
+        onSuccess?.(c);
+        onClose();
+      } else {
+        toast.error(res.data.message || "No se pudo eliminar el contacto");
+      }
+    } catch (err) {
+      console.error("Error al eliminar contacto:", err);
+      toast.error(err.response?.data?.message || "No se pudo eliminar el contacto");
+    } finally {
+      setEnviando(false);
     }
-  }
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[450px]">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-semibold text-gray-800 border-b-2 border-red-500 pb-2">
-            Eliminar Contacto
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="mt-6">
-          <div className="flex items-center space-x-3 mb-4">
-            <div className="flex items-center justify-center w-12 h-12 bg-red-100 rounded-full">
-              <AlertTriangle className="w-6 h-6 text-red-600" />
+    <AlertDialog open={isOpen} onOpenChange={(abierto) => !abierto && onClose()}>
+      <AlertDialogContent className="rounded-[20px] border-none shadow-2xl">
+        <AlertDialogHeader>
+          <div className="mb-1 flex items-center gap-3">
+            <div className="rounded-[14px] bg-[#FEF3F2] p-3 text-[#B42318]">
+              <Trash2 className="h-6 w-6" aria-hidden="true" />
             </div>
-            <div>
-              <h3 className="text-lg font-semibold text-gray-800">¿Confirmar eliminación?</h3>
-              <p className="text-sm text-gray-600">Esta acción no se puede deshacer</p>
-            </div>
+            <AlertDialogTitle className="break-words text-xl font-bold text-[#0F172A]">¿Eliminar {c?.name}?</AlertDialogTitle>
           </div>
-
-          {contacto && (
-            <div className="bg-gray-50 p-4 rounded-lg mb-6">
-              <h4 className="font-medium text-gray-800 mb-2">Contacto a eliminar:</h4>
-              <div className="space-y-2 text-sm text-gray-600">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Nombre:</span>
-                  <span>{contacto.nombre}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Email:</span>
-                  <span className="break-all">{contacto.email}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Teléfono:</span>
-                  <span>{contacto.telefono}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Tipo:</span>
-                  <Badge className={`${getTypeColor(contacto.tipo)} text-xs`}>
-                    {contacto.tipo}
-                  </Badge>
-                </div>
-                {contacto.contactoPrincipal && (
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">Contacto Principal:</span>
-                    <span>{contacto.contactoPrincipal}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
-            <div className="flex items-start space-x-2">
-              <AlertTriangle className="w-5 h-5 text-yellow-600 mt-0.5" />
-              <div>
-                <h4 className="text-sm font-medium text-yellow-800">Advertencia</h4>
-                <p className="text-sm text-yellow-700 mt-1">
-                  Al eliminar este contacto, se perderá toda la información asociada. Esta
-                  acción es permanente y no se puede revertir.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end space-x-3">
-            <Button type="button" variant="outline" onClick={onClose} className="px-6">
-              Cancelar
-            </Button>
-
-            <Button type="button" onClick={handleConfirmDelete} className="bg-red-500 hover:bg-red-600 text-white px-6">
-              Eliminar
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
+          <AlertDialogDescription className="leading-relaxed text-[#566375]">
+            {equipos > 0
+              ? `Tiene ${enteros.format(equipos)} ${equipos === 1 ? "equipo vinculado" : "equipos vinculados"}. Dejará de aparecer al elegir un contacto, pero esos vínculos no se borran.`
+              : "Dejará de aparecer en la lista y al elegir un contacto."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-2 gap-3">
+          <AlertDialogCancel className="h-11 rounded-xl border-[#DCE2E9] text-[#0F172A]">Cancelar</AlertDialogCancel>
+          <button
+            type="button"
+            onClick={eliminar}
+            disabled={enviando}
+            className="inline-flex h-11 items-center justify-center rounded-xl bg-[#D92D20] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B42318] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+          >
+            {enviando ? "Eliminando…" : "Eliminar contacto"}
+          </button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }

@@ -1,99 +1,117 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
-import { Button } from "../ui/button"
-import { AlertTriangle, Loader2 } from "lucide-react"
-import { toast } from "sonner"
-import httpService from "../../services/httpService"
+import { useState, useEffect } from "react";
+import { toast } from "sonner";
+import { Trash2, PowerOff } from "lucide-react";
+import httpService from "../../services/httpService";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { esActivo } from "@/utils/servicios";
 
-export default function UIModalEliminarServicio({ isOpen, onClose, servicio }) {
-  const [submitting, setSubmitting] = useState(false)
+const enteros = new Intl.NumberFormat("es-CO");
+const plural = (n, uno, varios) => `${enteros.format(n)} ${n === 1 ? uno : varios}`;
 
-  const handleConfirmDelete = async () => {
-    if (!servicio?.id) return
+/**
+ * El backend no deja borrar un servicio con equipos, usuarios o áreas activas.
+ * Si ya se sabe que tiene equipos o usuarios, se dice antes de intentarlo y se ofrece desactivarlo.
+ */
+export default function UIModalEliminarServicio({ isOpen, onClose, servicio, onDesactivar }) {
+  const [enviando, setEnviando] = useState(false);
+  // Se conserva el último servicio para que el texto no desaparezca mientras se anima el cierre
+  const [mostrado, setMostrado] = useState(servicio);
+  useEffect(() => {
+    if (servicio) setMostrado(servicio);
+  }, [servicio]);
 
-    setSubmitting(true)
+  const s = mostrado;
+  const equipos = Number(s?.total_equipos) || 0;
+  const usuarios = Number(s?.total_usuarios) || 0;
+  const bloqueado = equipos > 0 || usuarios > 0;
+  const vinculos = [
+    equipos && plural(equipos, "equipo vinculado", "equipos vinculados"),
+    usuarios && plural(usuarios, "usuario vinculado", "usuarios vinculados"),
+  ]
+    .filter(Boolean)
+    .join(" y ");
+
+  const eliminar = async () => {
+    if (!s?.id) return;
+    setEnviando(true);
     try {
-      const res = await httpService.delete(`/v1/servicios/${servicio.id}`)
-      
+      const res = await httpService.delete(`/v1/servicios/${s.id}`);
       if (res.data.success) {
-        toast.success("Servicio eliminado correctamente")
-        onClose(true) // Cerrar y refrescar
+        toast.success("Servicio eliminado");
+        onClose(true);
       } else {
-        toast.error(res.data.message || "No se pudo eliminar el servicio")
+        toast.error(res.data.message || "No se pudo eliminar el servicio");
       }
     } catch (err) {
-      console.error("Error al eliminar:", err)
-      toast.error(err.response?.data?.message || "Error al procesar la eliminación")
+      console.error("Error al eliminar servicio:", err);
+      toast.error(err.response?.data?.message || "No se pudo eliminar el servicio");
     } finally {
-      setSubmitting(false)
+      setEnviando(false);
     }
-  }
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={() => onClose(false)}>
-      <DialogContent className="sm:max-w-[450px] rounded-3xl">
-        <DialogHeader>
-          <DialogTitle className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <div className="p-2 bg-red-50 rounded-lg">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
-            </div>
-            Eliminar Servicio
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="mt-4">
-          <div className="bg-red-50/50 border border-red-100 rounded-2xl p-4 mb-6">
-            <p className="text-sm text-red-800 leading-relaxed">
-              ¿Estás seguro de que deseas eliminar el servicio <span className="font-bold underline">"{servicio?.name}"</span>?
-              Esta acción es irreversible y podría afectar la visibilidad de los equipos vinculados.
-            </p>
-          </div>
-
-          {servicio && (
-            <div className="space-y-3 px-1 mb-6">
-              <div className="flex justify-between text-sm py-2 border-b border-slate-50">
-                <span className="text-slate-400 font-medium">Código:</span>
-                <span className="text-slate-700 font-bold">{servicio.code || "---"}</span>
-              </div>
-              <div className="flex justify-between text-sm py-2 border-b border-slate-50">
-                <span className="text-slate-400 font-medium">Ubicación:</span>
-                <span className="text-slate-700">{servicio.zona_nombre || "---"} - {servicio.piso_nombre || "---"}</span>
-              </div>
-              <div className="flex justify-between text-sm py-2">
-                <span className="text-slate-400 font-medium">Equipos:</span>
-                <span className="text-slate-700 font-bold">{servicio.total_equipos || 0} vinculados</span>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <Button 
-              type="button" 
-              variant="destructive"
-              disabled={submitting}
-              onClick={handleConfirmDelete} 
-              className="w-full bg-red-500 hover:bg-red-600 text-white rounded-xl py-6 font-bold"
+    <AlertDialog open={isOpen} onOpenChange={(abierto) => !abierto && onClose(false)}>
+      <AlertDialogContent className="rounded-[20px] border-none shadow-2xl">
+        <AlertDialogHeader>
+          <div className="mb-1 flex items-center gap-3">
+            <div
+              className={`rounded-[14px] p-3 ${bloqueado ? "bg-[#F1F5F9] text-[#334155]" : "bg-[#FEF3F2] text-[#B42318]"}`}
             >
-              {submitting ? (
-                 <Loader2 className="w-5 h-5 animate-spin" />
+              {bloqueado ? (
+                <PowerOff className="h-6 w-6" aria-hidden="true" />
               ) : (
-                "SÍ, ELIMINAR AHORA"
+                <Trash2 className="h-6 w-6" aria-hidden="true" />
               )}
-            </Button>
-
-            <Button 
-              type="button" 
-              variant="ghost" 
-              onClick={() => onClose(false)} 
-              className="w-full text-slate-500 hover:text-slate-800 rounded-xl"
-            >
-              Cancelar
-            </Button>
+            </div>
+            <AlertDialogTitle className="text-xl font-bold text-[#0F172A]">
+              {bloqueado ? `${s?.name} no se puede eliminar` : `¿Eliminar ${s?.name}?`}
+            </AlertDialogTitle>
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
+          <AlertDialogDescription className="leading-relaxed text-[#566375]">
+            {bloqueado
+              ? `Tiene ${vinculos}. Muévelos a otro servicio antes de eliminarlo, o desactívalo: deja de ofrecerse en registros nuevos y el historial se conserva.`
+              : "Se borra de forma definitiva. Esta acción no se puede deshacer."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-2 gap-3">
+          <AlertDialogCancel className="h-11 rounded-xl border-[#DCE2E9] text-[#0F172A]">
+            {bloqueado ? "Cerrar" : "Cancelar"}
+          </AlertDialogCancel>
+          {bloqueado
+            ? onDesactivar &&
+              esActivo(s) && (
+                <button
+                  type="button"
+                  onClick={() => onDesactivar(s)}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1E293B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                >
+                  <PowerOff className="h-4 w-4" aria-hidden="true" />
+                  Desactivar servicio
+                </button>
+              )
+            : (
+              <button
+                type="button"
+                onClick={eliminar}
+                disabled={enviando}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-[#D92D20] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#B42318] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+              >
+                {enviando ? "Eliminando…" : "Eliminar servicio"}
+              </button>
+            )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }

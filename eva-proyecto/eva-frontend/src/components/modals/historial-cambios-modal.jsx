@@ -23,7 +23,7 @@ export function HistorialCambiosModal({ open, onOpenChange, planId }) {
     setLoading(true);
     setError(null);
     try {
-      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001";
+      const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001";
       const response = await fetch(
         `${API_BASE_URL}/api/v1/planes-mantenimientos/${planId}/historial`
       );

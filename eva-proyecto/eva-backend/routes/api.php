@@ -8141,17 +8141,108 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
 
     // Endpoints movidos al grupo v1 más abajo
 
-    Route::get('empresas', function() {
-        try {
-            $search = request('search', '');
-            $query = DB::table('empresas')->select('id', 'name', 'estado', 'area');
-            if ($search) {
-                $query->where('name', 'like', '%' . $search . '%');
+    // ── Empresas de mantenimiento ─────────────────────────────────────────────────────────────
+    // Se eligen al crear o asignar un ticket (ordenes.empresa_id) y cada usuario pertenece a una
+    // (usuarios.id_empresa). La línea se guarda en `area`: mantenimiento_biomedico, mantenimiento_ind o both.
+    $lineasEmpresa = ['mantenimiento_biomedico', 'mantenimiento_ind', 'both'];
+    // Algunas filas traen tabulaciones o saltos de línea alrededor de la línea o del nombre
+    $sinBasura = fn ($columna) => "TRIM(REPLACE(REPLACE(REPLACE({$columna}, CHAR(9), ''), CHAR(10), ''), CHAR(13), ''))";
+
+    // Con $resumen también entrega tickets (todos y sin cerrar), usuarios y fecha del último ticket.
+    // `ordenes` no tiene índice por empresa: se recorre una sola vez y se agrupa, en vez de contar por fila.
+    $consultaEmpresas = function (bool $resumen) use ($sinBasura) {
+        $query = DB::table('empresas')->select(
+            'empresas.id',
+            DB::raw($sinBasura('empresas.name') . ' as name'),
+            'empresas.estado',
+            DB::raw($sinBasura('empresas.area') . ' as area')
+        );
+        if (!$resumen) {
+            return $query;
+        }
+        // "Sin cerrar" = con estado y distinto de Cerrado (igual que en Sedes)
+        $cerrados = DB::table('estados')->where('descripcion', 'Cerrado')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $sinCerrar = $cerrados
+            ? 'SUM(CASE WHEN estado_id IS NOT NULL AND estado_id NOT IN (' . implode(',', $cerrados) . ') THEN 1 ELSE 0 END)'
+            : 'SUM(CASE WHEN estado_id IS NOT NULL THEN 1 ELSE 0 END)';
+        $tickets = DB::table('ordenes')
+            ->select('empresa_id')
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("{$sinCerrar} as sin_cerrar")
+            ->selectRaw('DATE(MAX(fecha_inicio)) as ultimo')
+            ->whereNotNull('empresa_id')
+            ->groupBy('empresa_id');
+        $usuarios = DB::table('usuarios')
+            ->select('id_empresa')
+            ->selectRaw('COUNT(*) as registrados')
+            ->selectRaw('SUM(CASE WHEN estado = 1 THEN 1 ELSE 0 END) as activos')
+            ->whereNotNull('id_empresa')
+            ->groupBy('id_empresa');
+        return $query
+            ->leftJoinSub($tickets, 't', 't.empresa_id', '=', 'empresas.id')
+            ->leftJoinSub($usuarios, 'u', 'u.id_empresa', '=', 'empresas.id')
+            ->addSelect(
+                DB::raw('CAST(COALESCE(t.total, 0) AS UNSIGNED) as total_tickets'),
+                DB::raw('CAST(COALESCE(t.sin_cerrar, 0) AS UNSIGNED) as tickets_sin_cerrar'),
+                DB::raw('t.ultimo as ultimo_ticket'),
+                DB::raw('CAST(COALESCE(u.activos, 0) AS UNSIGNED) as total_usuarios'),
+                // Incluye usuarios inactivos: también impiden eliminarla
+                DB::raw('CAST(COALESCE(u.registrados, 0) AS UNSIGNED) as usuarios_registrados')
+            );
+    };
+
+    // Valida lo que llega. En $parcial (PUT) cada campo es opcional, para poder cambiar solo el estado.
+    $datosEmpresa = function (Request $request, $actual = null) use ($lineasEmpresa) {
+        $entrada = [];
+        if ($request->has('name')) {
+            $entrada['name'] = preg_replace('/\s+/u', ' ', trim((string) $request->input('name')));
+        }
+        if ($request->has('area')) {
+            $entrada['area'] = trim((string) $request->input('area'));
+        }
+        if ($request->has('estado')) {
+            $estado = $request->input('estado');
+            $entrada['estado'] = is_bool($estado) ? ($estado ? 'true' : 'false') : (string) $estado;
+        }
+        $parcial = $actual ? 'sometimes|' : '';
+        $validos = Validator::make($entrada, [
+            'name'   => $parcial . 'required|string|max:200',
+            'area'   => $parcial . 'required|in:' . implode(',', $lineasEmpresa),
+            'estado' => 'sometimes|in:true,false',
+        ], [
+            'name.required' => 'Escribe el nombre de la empresa.',
+            'name.max'      => 'El nombre admite hasta 200 caracteres.',
+            'area.required' => 'Elige la línea: biomédico, industrial o ambas.',
+            'area.in'       => 'Elige la línea: biomédico, industrial o ambas.',
+            'estado.in'     => 'El estado debe ser activa o inactiva.',
+        ])->validate();
+
+        // Solo se revisa si el nombre cambia: hay empresas repetidas de antes (BAXTER, SIEMENS…)
+        // y deben poder editarse sin renombrarlas. La colación no distingue mayúsculas ni tildes.
+        if (isset($validos['name']) && (!$actual || mb_strtolower(trim($actual->name)) !== mb_strtolower($validos['name']))) {
+            $repetida = DB::table('empresas')
+                ->whereRaw('TRIM(name) = ?', [$validos['name']])
+                ->when($actual, fn ($q) => $q->where('id', '!=', $actual->id))
+                ->exists();
+            if ($repetida) {
+                throw ValidationException::withMessages(['name' => 'Ya existe una empresa con ese nombre.']);
             }
-            $empresas = $query->orderBy('name', 'asc')->get();
+        }
+        return $validos;
+    };
+
+    Route::get('empresas', function (Request $request) use ($consultaEmpresas) {
+        try {
+            $query = $consultaEmpresas($request->boolean('resumen'));
+            if ($request->filled('search')) {
+                $query->where('empresas.name', 'like', '%' . $request->search . '%');
+            }
+            if ($request->boolean('solo_activas')) {
+                $query->where('empresas.estado', 'true');
+            }
             return response()->json([
                 'success' => true,
-                'data' => $empresas
+                'data' => $query->orderBy('name')->get()
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -8161,57 +8252,61 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
         }
     });
 
-    Route::post('empresas', function(Request $request) {
+    Route::post('empresas', function (Request $request) use ($datosEmpresa, $consultaEmpresas) {
         try {
-            $request->validate([
-                'name'   => 'required|string|max:200|unique:empresas,name',
-                'area'   => 'required|string|max:200',
-                'estado' => 'nullable|string',
-            ]);
+            $datos = $datosEmpresa($request);
             $id = DB::table('empresas')->insertGetId([
-                'name'   => $request->name,
-                'area'   => $request->area,
-                'estado' => $request->estado ?? 'true',
+                'name'   => $datos['name'],
+                'area'   => $datos['area'],
+                'estado' => $datos['estado'] ?? 'true',
             ]);
-            $empresa = DB::table('empresas')->where('id', $id)->first();
+            $empresa = $consultaEmpresas(true)->where('empresas.id', $id)->first();
             return response()->json(['success' => true, 'data' => $empresa, 'message' => 'Empresa creada exitosamente'], 201);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json(['success' => false, 'message' => 'Error al crear empresa: ' . $e->getMessage()], 500);
         }
     });
 
-    Route::put('empresas/{id}', function(Request $request, $id) {
+    Route::put('empresas/{id}', function (Request $request, $id) use ($datosEmpresa, $consultaEmpresas) {
         try {
-            $request->validate([
-                'name'   => 'required|string|max:200|unique:empresas,name,' . $id,
-                'area'   => 'required|string|max:200',
-                'estado' => 'nullable|string',
-            ]);
-            $updated = DB::table('empresas')->where('id', $id)->update([
-                'name'   => $request->name,
-                'area'   => $request->area,
-                'estado' => $request->estado ?? 'true',
-            ]);
-            if (!$updated) {
+            $actual = DB::table('empresas')->where('id', $id)->first();
+            if (!$actual) {
                 return response()->json(['success' => false, 'message' => 'Empresa no encontrada'], 404);
             }
-            $empresa = DB::table('empresas')->where('id', $id)->first();
+            $datos = $datosEmpresa($request, $actual);
+            if ($datos) {
+                DB::table('empresas')->where('id', $id)->update($datos);
+            }
+            $empresa = $consultaEmpresas(true)->where('empresas.id', $id)->first();
             return response()->json(['success' => true, 'data' => $empresa, 'message' => 'Empresa actualizada exitosamente']);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json(['success' => false, 'message' => 'Error al actualizar empresa: ' . $e->getMessage()], 500);
         }
     });
 
-    Route::delete('empresas/{id}', function($id) {
+    // Con tickets o usuarios no se elimina: se desactiva, y así deja de ofrecerse sin perder el historial
+    Route::delete('empresas/{id}', function ($id) {
         try {
-            $inUse = DB::table('usuarios')->where('id_empresa', $id)->exists();
-            if ($inUse) {
-                return response()->json(['success' => false, 'message' => 'No se puede eliminar: la empresa tiene usuarios asociados'], 400);
-            }
-            $deleted = DB::table('empresas')->where('id', $id)->delete();
-            if (!$deleted) {
+            if (!DB::table('empresas')->where('id', $id)->exists()) {
                 return response()->json(['success' => false, 'message' => 'Empresa no encontrada'], 404);
             }
+            $tickets = DB::table('ordenes')->where('empresa_id', $id)->count();
+            $usuarios = DB::table('usuarios')->where('id_empresa', $id)->count();
+            if ($tickets > 0 || $usuarios > 0) {
+                $tiene = collect([
+                    $tickets > 0 ? number_format($tickets, 0, ',', '.') . ($tickets === 1 ? ' ticket' : ' tickets') : null,
+                    $usuarios > 0 ? number_format($usuarios, 0, ',', '.') . ($usuarios === 1 ? ' usuario' : ' usuarios') : null,
+                ])->filter()->implode(' y ');
+                return response()->json([
+                    'success' => false,
+                    'message' => "No se puede eliminar: tiene {$tiene}. Desactívala para que no se ofrezca en los formularios."
+                ], 400);
+            }
+            DB::table('empresas')->where('id', $id)->delete();
             return response()->json(['success' => true, 'message' => 'Empresa eliminada exitosamente']);
         } catch (Exception $e) {
             return response()->json(['success' => false, 'message' => 'Error al eliminar empresa: ' . $e->getMessage()], 500);
@@ -9422,23 +9517,74 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
     });
 
     // Gestión completa de contactos
-    Route::get('contactos/list', function(Request $request) {
+    // Consulta base: contacto con su tipo y cuántos equipos tiene vinculados (equipo_contacto)
+    $consultaContactos = function () {
+        return DB::table('contacto')
+            ->leftJoin('tcontacto', 'contacto.tcontacto_id', '=', 'tcontacto.id')
+            ->select([
+                'contacto.id',
+                DB::raw('TRIM(contacto.name) as name'),
+                DB::raw('TRIM(contacto.email) as email'),
+                DB::raw('TRIM(contacto.telefono) as telefono'),
+                'contacto.tcontacto_id',
+                'contacto.status',
+                'tcontacto.description as tipo_nombre'
+            ])
+            ->selectSub(function ($q) {
+                $q->from('equipo_contacto')
+                    ->whereColumn('equipo_contacto.contacto_id', 'contacto.id')
+                    ->where('equipo_contacto.status', 1)
+                    ->selectRaw('count(*)');
+            }, 'total_equipos');
+    };
+
+    // Valida y limpia lo que llega del formulario. El nombre es único en la tabla
+    // (también entre los eliminados, que siguen guardados con status 0).
+    $datosContacto = function (Request $request, $idActual = null) {
+        $limpiar = fn ($valor) => ($valor = preg_replace('/\s+/u', ' ', trim((string) $valor))) === '' ? null : $valor;
+        $request->merge([
+            'name' => $limpiar($request->input('name')),
+            'email' => $limpiar($request->input('email')),
+            'telefono' => $limpiar($request->input('telefono'))
+        ]);
+        $datos = $request->validate([
+            'name' => 'required|string|max:100',
+            // La regla email de Laravel acepta "nombre@gmail" sin dominio completo; el regex lo exige
+            'email' => ['nullable', 'email', 'max:100', 'regex:/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i'],
+            'telefono' => 'nullable|string|max:100',
+            'tcontacto_id' => 'required|integer|exists:tcontacto,id'
+        ], [
+            'email.email' => 'Revisa el correo: debe ser como nombre@empresa.com.',
+            'email.regex' => 'Revisa el correo: debe ser como nombre@empresa.com.',
+            'tcontacto_id.required' => 'Elige si es proveedor, fabricante o representante.'
+        ]);
+
+        $mismoNombre = DB::table('contacto')
+            ->whereRaw('TRIM(name) = ?', [$datos['name']])
+            ->when($idActual, fn ($q) => $q->where('id', '!=', $idActual))
+            ->first(['id', 'status']);
+        if ($mismoNombre) {
+            throw ValidationException::withMessages([
+                'name' => (int) $mismoNombre->status === 1
+                    ? 'Ya existe un contacto con ese nombre.'
+                    : 'Ese nombre lo tiene un contacto eliminado.'
+            ]);
+        }
+
+        return [
+            'name' => $datos['name'],
+            'email' => $datos['email'] ?? null,
+            'telefono' => $datos['telefono'] ?? null,
+            'tcontacto_id' => $datos['tcontacto_id']
+        ];
+    };
+
+    Route::get('contactos/list', function(Request $request) use ($consultaContactos) {
         try {
-            $query = DB::table('contacto')
-                ->leftJoin('tcontacto', 'contacto.tcontacto_id', '=', 'tcontacto.id')
-                ->select([
-                    'contacto.id',
-                    'contacto.name',
-                    'contacto.email',
-                    'contacto.telefono',
-                    'contacto.tcontacto_id',
-                    'contacto.status',
-                    'tcontacto.description as tipo_nombre'
-                ])
-                ->where('contacto.status', 1);
+            $query = $consultaContactos()->where('contacto.status', 1);
 
             // Búsqueda
-            if ($request->has('search')) {
+            if ($request->filled('search')) {
                 $search = $request->search;
                 $query->where(function($q) use ($search) {
                     $q->where('contacto.name', 'like', "%{$search}%")
@@ -9447,23 +9593,21 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
                 });
             }
 
-            // Ordenamiento
+            // Ordenamiento (el nombre se ordena sin los espacios iniciales que traen algunos registros)
             $sortBy = $request->get('sort_by', 'name');
             $sortDirection = $request->get('sort_direction', 'asc');
-            
-            // Mapear campos de frontend a base de datos
             $sortFieldMap = [
-                'name' => 'contacto.name',
+                'name' => DB::raw('TRIM(contacto.name)'),
                 'id' => 'contacto.id',
                 'email' => 'contacto.email',
                 'telefono' => 'contacto.telefono',
-                'tcontacto_id' => 'contacto.tcontacto_id'
+                'tcontacto_id' => 'contacto.tcontacto_id',
+                'total_equipos' => 'total_equipos'
             ];
-            
-            $sortField = $sortFieldMap[$sortBy] ?? 'contacto.name';
+            $sortField = $sortFieldMap[$sortBy] ?? DB::raw('TRIM(contacto.name)');
             $sortDir = in_array(strtolower($sortDirection), ['asc', 'desc']) ? strtolower($sortDirection) : 'asc';
 
-            $perPage = $request->get('per_page', 10);
+            $perPage = min(max((int) $request->get('per_page', 10), 1), 1000);
             $contactos = $query->orderBy($sortField, $sortDir)->paginate($perPage);
 
             return response()->json([
@@ -9484,43 +9628,20 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
         }
     });
 
-    Route::post('contactos/create', function(Request $request) {
+    Route::post('contactos/create', function(Request $request) use ($consultaContactos, $datosContacto) {
         try {
-            $request->validate([
-                'name' => 'required|string|max:255',
-                'email' => 'nullable|email|max:255',
-                'telefono' => 'nullable|string|max:50',
-                'tcontacto_id' => 'nullable|exists:tcontacto,id'
-            ]);
-
-            $contactoId = DB::table('contacto')->insertGetId([
-                'name' => $request->name,
-                'email' => $request->email,
-                'telefono' => $request->telefono,
-                'tcontacto_id' => $request->tcontacto_id,
+            $contactoId = DB::table('contacto')->insertGetId($datosContacto($request) + [
                 'status' => 1,
                 'created_at' => now()
             ]);
 
-            $contacto = DB::table('contacto')
-                ->leftJoin('tcontacto', 'contacto.tcontacto_id', '=', 'tcontacto.id')
-                ->select([
-                    'contacto.id',
-                    'contacto.name',
-                    'contacto.email',
-                    'contacto.telefono',
-                    'contacto.tcontacto_id',
-                    'contacto.status',
-                    'tcontacto.description as tipo_nombre'
-                ])
-                ->where('contacto.id', $contactoId)
-                ->first();
-
             return response()->json([
                 'success' => true,
                 'message' => 'Contacto creado exitosamente',
-                'data' => $contacto
+                'data' => $consultaContactos()->where('contacto.id', $contactoId)->first()
             ], 201);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -9529,43 +9650,24 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
         }
     });
 
-    Route::put('contactos/{id}', function(Request $request, $id) {
+    Route::put('contactos/{id}', function(Request $request, $id) use ($consultaContactos, $datosContacto) {
         try {
-            $request->validate([
-                'name' => 'required|string|max:255',
-                'email' => 'nullable|email|max:255',
-                'telefono' => 'nullable|string|max:50',
-                'tcontacto_id' => 'nullable|exists:tcontacto,id'
-            ]);
+            if (!DB::table('contacto')->where('id', $id)->where('status', 1)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Contacto no encontrado'
+                ], 404);
+            }
 
-            DB::table('contacto')
-                ->where('id', $id)
-                ->update([
-                    'name' => $request->name,
-                    'email' => $request->email,
-                    'telefono' => $request->telefono,
-                    'tcontacto_id' => $request->tcontacto_id
-                ]);
-
-            $contacto = DB::table('contacto')
-                ->leftJoin('tcontacto', 'contacto.tcontacto_id', '=', 'tcontacto.id')
-                ->select([
-                    'contacto.id',
-                    'contacto.name',
-                    'contacto.email',
-                    'contacto.telefono',
-                    'contacto.tcontacto_id',
-                    'contacto.status',
-                    'tcontacto.description as tipo_nombre'
-                ])
-                ->where('contacto.id', $id)
-                ->first();
+            DB::table('contacto')->where('id', $id)->update($datosContacto($request, $id));
 
             return response()->json([
                 'success' => true,
                 'message' => 'Contacto actualizado exitosamente',
-                'data' => $contacto
+                'data' => $consultaContactos()->where('contacto.id', $id)->first()
             ]);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -9574,11 +9676,20 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum'])->group(function () {
         }
     });
 
+    // Eliminar es lógico (status 0): los equipos conservan el vínculo y el historial
     Route::delete('contactos/{id}', function($id) {
         try {
-            DB::table('contacto')
+            $actualizados = DB::table('contacto')
                 ->where('id', $id)
+                ->where('status', 1)
                 ->update(['status' => 0]);
+
+            if ($actualizados === 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Contacto no encontrado'
+                ], 404);
+            }
 
             return response()->json([
                 'success' => true,
@@ -13297,27 +13408,76 @@ Route::get('v1/equipos/{id}/documents/audit', function ($id) {
 ]);
 
 // =================== MAINTENANCE PROVIDERS API ROUTES ===================
-Route::get('v1/proveedores-mantenimiento', function (Request $request) {
+// Proveedores de preventivos: se eligen al registrar un mantenimiento preventivo
+// (mantenimiento.proveedor_mantenimiento_id). Ese formulario también crea uno si se escribe un nombre nuevo.
+$nombreProveedor = "TRIM(REPLACE(REPLACE(REPLACE(proveedores_mantenimiento.name, CHAR(9), ''), CHAR(10), ''), CHAR(13), ''))";
+
+// Con $resumen también entrega cuántos preventivos tiene, a cuántos equipos y la fecha del último
+$consultaProveedores = function (bool $resumen) use ($nombreProveedor) {
+    $query = DB::table('proveedores_mantenimiento')->select(
+        'proveedores_mantenimiento.id',
+        DB::raw("{$nombreProveedor} as name"),
+        'proveedores_mantenimiento.status'
+    );
+    if (!$resumen) {
+        return $query;
+    }
+    $delProveedor = fn ($q) => $q->from('mantenimiento')->whereColumn('mantenimiento.proveedor_mantenimiento_id', 'proveedores_mantenimiento.id');
+    return $query
+        ->selectSub(fn ($q) => $delProveedor($q)->selectRaw('count(*)'), 'total_preventivos')
+        ->selectSub(fn ($q) => $delProveedor($q)->selectRaw('count(distinct mantenimiento.equipo_id)'), 'equipos_atendidos')
+        ->selectSub(fn ($q) => $delProveedor($q)->selectRaw('max(mantenimiento.fecha_mantenimiento)'), 'ultimo_preventivo');
+};
+
+// En el PUT cada campo es opcional, para poder cambiar solo el estado
+$datosProveedor = function (Request $request, $actual = null) use ($nombreProveedor) {
+    $entrada = [];
+    if ($request->has('name')) {
+        $entrada['name'] = preg_replace('/\s+/u', ' ', trim((string) $request->input('name')));
+    }
+    if ($request->has('status')) {
+        $entrada['status'] = $request->input('status');
+    }
+    $validos = Validator::make($entrada, [
+        'name'   => ($actual ? 'sometimes|' : '') . 'required|string|max:100',
+        'status' => 'sometimes|integer|in:0,1',
+    ], [
+        'name.required' => 'Escribe el nombre del proveedor.',
+        'name.max'      => 'El nombre admite hasta 100 caracteres.',
+        'status.in'     => 'El estado debe ser activo o inactivo.',
+        'status.integer' => 'El estado debe ser activo o inactivo.',
+    ])->validate();
+
+    // La colación no distingue mayúsculas ni tildes
+    if (isset($validos['name'])) {
+        $repetido = DB::table('proveedores_mantenimiento')
+            ->whereRaw("{$nombreProveedor} = ?", [$validos['name']])
+            ->when($actual, fn ($q) => $q->where('id', '!=', $actual->id))
+            ->exists();
+        if ($repetido) {
+            throw ValidationException::withMessages(['name' => 'Ya existe un proveedor con ese nombre.']);
+        }
+    }
+    if (isset($validos['status'])) {
+        $validos['status'] = (int) $validos['status'];
+    }
+    return $validos;
+};
+
+Route::get('v1/proveedores-mantenimiento', function (Request $request) use ($consultaProveedores) {
     try {
-        $query = DB::table('proveedores_mantenimiento');
-        
-        // Filter by status if provided
+        $query = $consultaProveedores($request->boolean('resumen'));
+
         if ($request->has('status') && $request->status !== '') {
-            $query->where('status', $request->status);
+            $query->where('proveedores_mantenimiento.status', $request->status);
         }
-        
-        // Search by name if provided
         if ($request->has('search') && $request->search !== '') {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->where('proveedores_mantenimiento.name', 'like', '%' . $request->search . '%');
         }
-        
-        $providers = $query->select('id', 'name', 'status')
-                          ->orderBy('name', 'asc')
-                          ->get();
-        
+
         return response()->json([
             'success' => true,
-            'data' => $providers
+            'data' => $query->orderBy('name', 'asc')->get()
         ]);
     } catch (\Exception $e) {
         return response()->json([
@@ -13327,27 +13487,21 @@ Route::get('v1/proveedores-mantenimiento', function (Request $request) {
     }
 });
 
-Route::post('v1/proveedores-mantenimiento', function (Request $request) {
+Route::post('v1/proveedores-mantenimiento', function (Request $request) use ($datosProveedor, $consultaProveedores) {
     try {
-        $request->validate([
-            'name' => 'required|string|max:100|unique:proveedores_mantenimiento,name',
-            'status' => 'integer|in:0,1'
-        ]);
-        
+        $datos = $datosProveedor($request);
         $providerId = DB::table('proveedores_mantenimiento')->insertGetId([
-            'name' => $request->name,
-            'status' => $request->status ?? 1
+            'name' => $datos['name'],
+            'status' => $datos['status'] ?? 1
         ]);
-        
-        $provider = DB::table('proveedores_mantenimiento')
-                     ->where('id', $providerId)
-                     ->first();
-        
+
         return response()->json([
             'success' => true,
-            'data' => $provider,
+            'data' => $consultaProveedores(true)->where('proveedores_mantenimiento.id', $providerId)->first(),
             'message' => 'Proveedor de mantenimiento creado exitosamente'
         ], 201);
+    } catch (ValidationException $e) {
+        throw $e;
     } catch (\Exception $e) {
         return response()->json([
             'success' => false,
@@ -13356,36 +13510,28 @@ Route::post('v1/proveedores-mantenimiento', function (Request $request) {
     }
 });
 
-Route::put('v1/proveedores-mantenimiento/{id}', function (Request $request, $id) {
+Route::put('v1/proveedores-mantenimiento/{id}', function (Request $request, $id) use ($datosProveedor, $consultaProveedores) {
     try {
-        $request->validate([
-            'name' => 'required|string|max:100|unique:proveedores_mantenimiento,name,' . $id,
-            'status' => 'integer|in:0,1'
-        ]);
-        
-        $updated = DB::table('proveedores_mantenimiento')
-                    ->where('id', $id)
-                    ->update([
-                        'name' => $request->name,
-                        'status' => $request->status ?? 1
-                    ]);
-        
-        if (!$updated) {
+        $actual = DB::table('proveedores_mantenimiento')->where('id', $id)->first();
+        if (!$actual) {
             return response()->json([
                 'success' => false,
                 'message' => 'Proveedor de mantenimiento no encontrado'
             ], 404);
         }
-        
-        $provider = DB::table('proveedores_mantenimiento')
-                     ->where('id', $id)
-                     ->first();
-        
+
+        $datos = $datosProveedor($request, $actual);
+        if ($datos) {
+            DB::table('proveedores_mantenimiento')->where('id', $id)->update($datos);
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $provider,
+            'data' => $consultaProveedores(true)->where('proveedores_mantenimiento.id', $id)->first(),
             'message' => 'Proveedor de mantenimiento actualizado exitosamente'
         ]);
+    } catch (ValidationException $e) {
+        throw $e;
     } catch (\Exception $e) {
         return response()->json([
             'success' => false,
@@ -13394,31 +13540,26 @@ Route::put('v1/proveedores-mantenimiento/{id}', function (Request $request, $id)
     }
 });
 
+// Con preventivos registrados no se elimina: se desactiva y deja de ofrecerse sin perder el historial
 Route::delete('v1/proveedores-mantenimiento/{id}', function ($id) {
     try {
-        // Check if provider is being used in maintenance records
-        $inUse = DB::table('mantenimiento')
-                   ->where('proveedor_mantenimiento_id', $id)
-                   ->exists();
-        
-        if ($inUse) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No se puede eliminar el proveedor porque tiene registros de mantenimiento asociados'
-            ], 400);
-        }
-        
-        $deleted = DB::table('proveedores_mantenimiento')
-                    ->where('id', $id)
-                    ->delete();
-        
-        if (!$deleted) {
+        if (!DB::table('proveedores_mantenimiento')->where('id', $id)->exists()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Proveedor de mantenimiento no encontrado'
             ], 404);
         }
-        
+
+        $preventivos = DB::table('mantenimiento')->where('proveedor_mantenimiento_id', $id)->count();
+        if ($preventivos > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No se puede eliminar: tiene ' . number_format($preventivos, 0, ',', '.') . ' ' . ($preventivos === 1 ? 'preventivo registrado' : 'preventivos registrados') . '. Desactívalo para que no se ofrezca en el formulario.'
+            ], 400);
+        }
+
+        DB::table('proveedores_mantenimiento')->where('id', $id)->delete();
+
         return response()->json([
             'success' => true,
             'message' => 'Proveedor de mantenimiento eliminado exitosamente'
@@ -15948,41 +16089,83 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
 
 // 4.2 CRUD Áreas - Sin autenticación (público)
 Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function () {
-    // GET - Listar todas las áreas con información de servicio, sede, piso y lista de servicios disponibles
-    Route::get('areas', function(Request $request) {
-        try {
-            $query = DB::table('areas')
-                ->leftJoin('servicios', 'areas.servicio_id', '=', 'servicios.id')
-                ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
-                ->leftJoin('pisos', 'areas.piso_id', '=', 'pisos.id')
-                ->select(
-                    'areas.id',
-                    'areas.name',
-                    'areas.servicio_id',
-                    'areas.piso_id',
-                    'areas.centro_id',
-                    'servicios.name as servicio_nombre',
-                    'sedes.name as sede_nombre',
-                    'pisos.name as piso_nombre'
-                );
+    // Consulta base: cada área con su servicio (sede y criticidad salen del servicio), su piso
+    // y cuántos equipos tiene. El conteo es el mismo que impide eliminarla.
+    $consultaAreas = function () {
+        return DB::table('areas')
+            ->leftJoin('servicios', 'areas.servicio_id', '=', 'servicios.id')
+            ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
+            ->leftJoin('pisos', 'areas.piso_id', '=', 'pisos.id')
+            ->select(
+                'areas.id',
+                'areas.name',
+                'areas.servicio_id',
+                'areas.piso_id',
+                'areas.centro_id',
+                'servicios.name as servicio_nombre',
+                'servicios.grupo_habilitacion',
+                'servicios.criticidad',
+                'sedes.name as sede_nombre',
+                'pisos.name as piso_nombre'
+            )
+            ->selectSub(function ($q) {
+                $q->from('equipos')->whereColumn('equipos.area_id', 'areas.id')->selectRaw('count(*)');
+            }, 'total_equipos');
+    };
 
-            // Filtros opcionales
+    // Valida y normaliza lo que llega del formulario. Devuelve los datos listos para guardar.
+    $datosArea = function (Request $request, $idActual = null) {
+        $request->merge(['name' => preg_replace('/\s+/u', ' ', trim((string) $request->input('name')))]);
+        $datos = $request->validate([
+            'name' => 'required|string|max:100',
+            'servicio_id' => 'required|integer|exists:servicios,id',
+            'piso_id' => 'nullable|integer|exists:pisos,id',
+            'centro_id' => 'nullable|integer'
+        ]);
+
+        // La colación de la tabla no distingue mayúsculas ni tildes: "Cubículo 1" = "CUBICULO 1"
+        $repetida = DB::table('areas')
+            ->where('servicio_id', $datos['servicio_id'])
+            ->where('name', $datos['name'])
+            ->when($idActual, fn ($q) => $q->where('id', '!=', $idActual))
+            ->exists();
+        if ($repetida) {
+            throw ValidationException::withMessages(['name' => 'Ya existe un área con ese nombre en este servicio.']);
+        }
+
+        // piso_id no admite NULL en la tabla: "sin piso" se guarda como N/R (no registra)
+        $pisoId = $datos['piso_id'] ?? DB::table('pisos')->where('name', 'N/R')->value('id') ?? 0;
+
+        return [
+            'name' => $datos['name'],
+            'servicio_id' => $datos['servicio_id'],
+            'piso_id' => $pisoId,
+            'centro_id' => $datos['centro_id'] ?? null
+        ];
+    };
+
+    // GET - Listar todas las áreas, más los servicios y pisos que usa el formulario
+    Route::get('areas', function (Request $request) use ($consultaAreas) {
+        try {
+            $query = $consultaAreas();
             if ($request->has('servicio_id')) {
                 $query->where('areas.servicio_id', $request->servicio_id);
             }
+            $areas = $query->orderBy('areas.name')->get();
 
-            $areas = $query->get();
-
-            // Obtener lista de servicios disponibles para el formulario
             $servicios = DB::table('servicios')
-                ->select('id', 'name')
-                ->orderBy('name', 'asc')
+                ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
+                ->select('servicios.id', 'servicios.name', 'servicios.grupo_habilitacion', 'servicios.criticidad', 'sedes.name as sede_nombre')
+                ->orderBy('servicios.name', 'asc')
                 ->get();
+
+            $pisos = DB::table('pisos')->select('id', 'name')->orderBy('id')->get();
 
             return response()->json([
                 'success' => true,
                 'data' => $areas,
-                'servicios' => $servicios  // Lista de servicios para el formulario
+                'servicios' => $servicios,
+                'pisos' => $pisos
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -15993,44 +16176,17 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
     });
 
     // POST - Crear nueva área
-    Route::post('areas', function(Request $request) {
+    Route::post('areas', function (Request $request) use ($consultaAreas, $datosArea) {
         try {
-            $request->validate([
-                'name' => 'required|string|max:255',
-                'servicio_id' => 'required|integer|exists:servicios,id',
-                'piso_id' => 'nullable|integer',
-                'centro_id' => 'nullable|integer'
-            ]);
-
-            $areaId = DB::table('areas')->insertGetId([
-                'name' => $request->name,
-                'servicio_id' => $request->servicio_id,
-                'piso_id' => $request->piso_id,
-                'centro_id' => $request->centro_id
-            ]);
-
-            $area = DB::table('areas')
-                ->leftJoin('servicios', 'areas.servicio_id', '=', 'servicios.id')
-                ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
-                ->leftJoin('pisos', 'areas.piso_id', '=', 'pisos.id')
-                ->where('areas.id', $areaId)
-                ->select(
-                    'areas.id',
-                    'areas.name',
-                    'areas.servicio_id',
-                    'areas.piso_id',
-                    'areas.centro_id',
-                    'servicios.name as servicio_nombre',
-                    'sedes.name as sede_nombre',
-                    'pisos.name as piso_nombre'
-                )
-                ->first();
+            $areaId = DB::table('areas')->insertGetId($datosArea($request));
 
             return response()->json([
                 'success' => true,
                 'message' => 'Área creada exitosamente',
-                'data' => $area
+                'data' => $consultaAreas()->where('areas.id', $areaId)->first()
             ], 201);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -16040,24 +16196,9 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
     });
 
     // GET - Obtener área por ID
-    Route::get('areas/{id}', function($id) {
+    Route::get('areas/{id}', function ($id) use ($consultaAreas) {
         try {
-            $area = DB::table('areas')
-                ->leftJoin('servicios', 'areas.servicio_id', '=', 'servicios.id')
-                ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
-                ->leftJoin('pisos', 'areas.piso_id', '=', 'pisos.id')
-                ->where('areas.id', $id)
-                ->select(
-                    'areas.id',
-                    'areas.name',
-                    'areas.servicio_id',
-                    'areas.piso_id',
-                    'areas.centro_id',
-                    'servicios.name as servicio_nombre',
-                    'sedes.name as sede_nombre',
-                    'pisos.name as piso_nombre'
-                )
-                ->first();
+            $area = $consultaAreas()->where('areas.id', $id)->first();
 
             if (!$area) {
                 return response()->json([
@@ -16078,53 +16219,25 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
         }
     });
 
-    // PUT - Actualizar área
-    Route::put('areas/{id}', function(Request $request, $id) {
+    // PUT - Actualizar área (nombre, piso o moverla a otro servicio)
+    Route::put('areas/{id}', function (Request $request, $id) use ($consultaAreas, $datosArea) {
         try {
-            $area = DB::table('areas')->where('id', $id)->first();
-            if (!$area) {
+            if (!DB::table('areas')->where('id', $id)->exists()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Área no encontrada'
                 ], 404);
             }
 
-            $request->validate([
-                'name' => 'required|string|max:255',
-                'servicio_id' => 'required|integer|exists:servicios,id',
-                'piso_id' => 'nullable|integer',
-                'centro_id' => 'nullable|integer'
-            ]);
-
-            DB::table('areas')->where('id', $id)->update([
-                'name' => $request->name,
-                'servicio_id' => $request->servicio_id,
-                'piso_id' => $request->piso_id,
-                'centro_id' => $request->centro_id
-            ]);
-
-            $updatedArea = DB::table('areas')
-                ->leftJoin('servicios', 'areas.servicio_id', '=', 'servicios.id')
-                ->leftJoin('sedes', 'servicios.sede_id', '=', 'sedes.id')
-                ->leftJoin('pisos', 'areas.piso_id', '=', 'pisos.id')
-                ->where('areas.id', $id)
-                ->select(
-                    'areas.id',
-                    'areas.name',
-                    'areas.servicio_id',
-                    'areas.piso_id',
-                    'areas.centro_id',
-                    'servicios.name as servicio_nombre',
-                    'sedes.name as sede_nombre',
-                    'pisos.name as piso_nombre'
-                )
-                ->first();
+            DB::table('areas')->where('id', $id)->update($datosArea($request, $id));
 
             return response()->json([
                 'success' => true,
                 'message' => 'Área actualizada exitosamente',
-                'data' => $updatedArea
+                'data' => $consultaAreas()->where('areas.id', $id)->first()
             ]);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
@@ -16133,8 +16246,8 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
         }
     });
 
-    // DELETE - Eliminar área
-    Route::delete('areas/{id}', function($id) {
+    // DELETE - Eliminar área (solo si no tiene equipos)
+    Route::delete('areas/{id}', function ($id) {
         try {
             $area = DB::table('areas')->where('id', $id)->first();
             if (!$area) {
@@ -16144,7 +16257,6 @@ Route::prefix('v1')->withoutMiddleware(['auth:sanctum', 'auth'])->group(function
                 ], 404);
             }
 
-            // Verificar si hay equipos asociados
             $equiposCount = DB::table('equipos')->where('area_id', $id)->count();
             if ($equiposCount > 0) {
                 return response()->json([

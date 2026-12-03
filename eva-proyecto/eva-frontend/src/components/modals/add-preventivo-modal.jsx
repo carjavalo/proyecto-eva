@@ -298,7 +298,12 @@ const AddPreventivoModal = ({
               Proveedor Mantenimiento
             </Label>
             <SearchableSelect
-              options={proveedores}
+              // Los inactivos no se ofrecen, salvo el que ya tiene el preventivo que se edita
+              options={proveedores.filter(
+                (p) =>
+                  Number(p.status ?? 1) !== 0 ||
+                  String(p.id) === String(preventivo?.proveedor_mantenimiento_id ?? preventivo?.proveedor_id ?? "")
+              )}
               value={formData.proveedor_mantenimiento_id}
               onChange={(value) => {
                 handleInputChange("proveedor_mantenimiento_id", value);

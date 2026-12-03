@@ -3,6 +3,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Tipografía única de la app: Figtree (se carga en index.html).
+   --font-sans es la fuente por defecto de Tailwind (html, inputs, botones y la clase font-sans). */
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -209,6 +215,9 @@
   body {
     @apply text-foreground;
     background-color: #F1F4F6;
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    font-style: normal;
   }
 }
 

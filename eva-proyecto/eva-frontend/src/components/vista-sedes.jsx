@@ -1,412 +1,366 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { Plus, Pencil, Trash2, MapPin, Ellipsis, ArrowRight, RotateCw } from "lucide-react";
 import httpService from "../services/httpService";
 import { cachedGet, invalidateConfigCache } from "../services/configDataCache";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
-  Edit,
-  Trash2,
-  Plus,
-  Search,
-  MapPin,
-  Eye,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Loader2,
-  Building2,
-} from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-
-// Importar componentes comunes
-import Pagination from "@/components/common/Pagination";
-import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import UIModalSedes from "@/components/modals/ui-modal-sedes";
-import { toast } from "sonner";
+import UIModalEliminarSede from "@/components/modals/ui-modal-eliminar-sede";
+import { ESTILO_CAMPO, BOTON_PRIMARIO, BOTON_SECUNDARIO, ENFOQUE } from "@/components/modals/eva-modal";
+import { formatoSede, estiloNivel } from "@/utils/servicios";
+import { cn } from "@/lib/utils";
 
-export default function VistaSedes() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
-  const [searchTerm, setSearchTerm] = useState("");
+/**
+ * Sedes (propuesta SE1): una tarjeta por sede con lo que depende de ella —servicios, áreas,
+ * equipos, usuarios, tickets sin cerrar y servicios por criticidad—. El nombre se cambia en la tarjeta.
+ */
 
-  // Estados de ordenamiento
-  const [sortField, setSortField] = useState('id');
-  const [sortDirection, setSortDirection] = useState('desc');
+const enteros = new Intl.NumberFormat("es-CO");
+const plural = (n, uno, varios) => `${enteros.format(n)} ${n === 1 ? uno : varios}`;
+const normalizar = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+const num = (valor) => Number(valor) || 0;
+const nombreDe = (sede) => formatoSede(sede.name) ?? sede.name;
 
-  // Estados del Modal
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState("add");
-  const [selectedItem, setSelectedItem] = useState(null);
+function Dato({ etiqueta, valor, borde }) {
+  return (
+    // justify-between: si la etiqueta ocupa dos líneas, las cifras siguen alineadas abajo
+    <div className={cn("flex min-w-0 flex-col justify-between gap-0.5 px-5 py-3.5", borde && "border-l border-[#EEF1F4]")}>
+      <dt className="text-xs font-semibold text-[#566375]">{etiqueta}</dt>
+      <dd className={cn("text-[22px] font-bold tabular-nums tracking-[-0.01em]", valor ? "text-[#0F172A]" : "text-[#66727F]")}>
+        {enteros.format(valor)}
+      </dd>
+    </div>
+  );
+}
 
-  // Estado para confirmar eliminación
-  const [sedeToDelete, setSedeToDelete] = useState(null);
+/** Barra y leyenda de servicios por criticidad, con los colores de la prioridad de tickets. */
+function Criticidad({ sede }) {
+  const niveles = [1, 2, 3, 4].map((n) => ({ ...estiloNivel(n), cantidad: num(sede[`servicios_criticidad_${n}`]) }));
+  const total = niveles.reduce((suma, n) => suma + n.cantidad, 0);
+  if (!total) return <p className="text-[13px] text-[#66727F]">Aún no tiene servicios.</p>;
+  return (
+    <>
+      <div
+        role="img"
+        aria-label={niveles.map((n) => `Criticidad ${n.nombre.toLowerCase()}: ${n.cantidad}`).join(", ")}
+        className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-[#EEF1F4]"
+      >
+        {niveles.map(
+          (n) =>
+            n.cantidad > 0 && (
+              <span key={n.nombre} className="block h-full" style={{ width: `${(n.cantidad / total) * 100}%`, background: n.punto }} />
+            )
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-3.5 gap-y-1.5" aria-hidden="true">
+        {niveles.map((n) => (
+          <span key={n.nombre} className="inline-flex items-center gap-1.5 text-[13px] text-[#475467]">
+            <span className="h-2 w-2 rounded-full" style={{ background: n.punto }} />
+            {n.nombre}
+            <strong className="font-bold tabular-nums text-[#0F172A]">{n.cantidad}</strong>
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
 
-  const [sedesData, setSedesData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [totalItems, setTotalItems] = useState(0);
+/** Cambio de nombre dentro de la tarjeta. Enter guarda y Escape cancela. */
+function Renombrar({ sede, sedes, onGuardada, onCancelar }) {
+  const [nombre, setNombre] = useState(sede.name ?? "");
+  const [error, setError] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const campo = useRef(null);
+  const servicios = num(sede.total_servicios);
+  const idCampo = `sede-${sede.id}-nombre`;
 
-  // Cargar datos
-  useEffect(() => {
-    fetchData();
-  }, [currentPage, itemsPerPage, sortField, sortDirection]);
-
-  const fetchData = async (search = searchTerm) => {
-    try {
-      setLoading(true);
-      const res = await cachedGet("/v1/sedes", {
-          ...(search ? { search } : {}),
-          page: currentPage,
-          per_page: itemsPerPage,
-          sort_by: sortField,
-          sort_order: sortDirection,
-      });
-      if (res.success) {
-        if (res.data.data) {
-          setSedesData(res.data.data);
-          setTotalItems(res.data.total);
-        } else {
-          setSedesData(res.data);
-          setTotalItems(res.data.length);
-        }
-      }
-    } catch (error) {
-      console.error("Error al cargar datos:", error);
-      toast.error("Error al cargar las sedes");
-    } finally {
-      setLoading(false);
+  const guardar = async (e) => {
+    e.preventDefault();
+    const limpio = nombre.trim().replace(/\s+/g, " ");
+    if (!limpio) {
+      setError("Escribe el nombre de la sede.");
+      return campo.current?.focus();
     }
-  };
-
-  // Handlers
-  const handleOpenAdd = () => {
-    setModalMode("add");
-    setSelectedItem(null);
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (item) => {
-    setModalMode("edit");
-    setSelectedItem(item);
-    setIsModalOpen(true);
-  };
-
-  const handleOpenView = (item) => {
-    setModalMode("view");
-    setSelectedItem(item);
-    setIsModalOpen(true);
-  };
-
-  const handleSave = async (newData) => {
+    if (limpio === sede.name) return onCancelar();
+    if (sedes.some((s) => s.id !== sede.id && normalizar(s.name) === normalizar(limpio))) {
+      setError("Ya hay una sede con ese nombre.");
+      return campo.current?.focus();
+    }
+    setEnviando(true);
     try {
-      const loadingToast = toast.loading(selectedItem ? "Actualizando..." : "Guardando...");
-      let response;
-      if (selectedItem) {
-        response = await httpService.put(`/v1/sedes/${selectedItem.id}`, newData);
+      const res = await httpService.put(`/v1/sedes/${sede.id}`, { name: limpio });
+      if (!res.data.success) throw new Error(res.data.message);
+      toast.success("Nombre actualizado");
+      onGuardada(res.data.data ?? { ...sede, name: limpio });
+    } catch (err) {
+      console.error("Error al cambiar el nombre de la sede:", err);
+      const mensaje = err.response?.data?.errors?.name?.[0];
+      if (mensaje) {
+        setError(mensaje);
+        campo.current?.focus();
       } else {
-        response = await httpService.post("/v1/sedes", newData);
+        toast.error(err.response?.data?.message || "No se pudo cambiar el nombre");
       }
-      if (response.data.success) {
-        toast.success(selectedItem ? "Sede actualizada correctamente" : "Sede creada correctamente", { id: loadingToast });
-        invalidateConfigCache('/v1/sedes');
-        fetchData();
-        setIsModalOpen(false);
-      }
-    } catch (error) {
-      console.error("Error al guardar:", error);
-      toast.error(error.response?.data?.message || "Error al guardar el registro");
+    } finally {
+      setEnviando(false);
     }
   };
-
-  const handleDeleteRequest = (item) => {
-    setSedeToDelete(item);
-  };
-
-  const confirmDelete = async () => {
-    try {
-      const loadingToast = toast.loading("Eliminando sede...");
-      const response = await httpService.delete(`/v1/sedes/${sedeToDelete.id}`);
-      if (response.data.success) {
-        toast.success("Sede eliminada correctamente", { id: loadingToast });
-        setSedeToDelete(null);
-        invalidateConfigCache('/v1/sedes');
-        fetchData();
-      }
-    } catch (error) {
-      console.error("Error al eliminar:", error);
-      toast.error(error.response?.data?.message || "Error al eliminar la sede");
-      setSedeToDelete(null);
-    }
-  };
-
-  // Ordenamiento
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-  };
-
-  const getSortIcon = (field) => {
-    if (sortField !== field) {
-      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
-    }
-    return sortDirection === 'asc'
-      ? <ArrowUp className="w-3.5 h-3.5 text-blue-500" />
-      : <ArrowDown className="w-3.5 h-3.5 text-blue-500" />;
-  };
-
-  const handleSearch = (value) => {
-    setSearchTerm(value);
-    setCurrentPage(1);
-    if (value.length >= 3 || value.length === 0) {
-      fetchData(value);
-    }
-  };
-
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
-
-  if (loading && sedesData.length === 0) {
-    return <ConfigPageSkeleton columns={3} rows={6} accentColor="emerald" />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
+    <form onSubmit={guardar} onKeyDown={(e) => e.key === "Escape" && onCancelar()} noValidate className="flex flex-col gap-1.5">
+      <label htmlFor={idCampo} className="text-[13px] font-semibold text-[#0F172A]">
+        Nombre de la sede
+      </label>
+      <Input
+        ref={campo}
+        id={idCampo}
+        value={nombre}
+        onChange={(e) => {
+          setNombre(e.target.value);
+          setError("");
+        }}
+        maxLength={100}
+        autoFocus
+        autoComplete="off"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={`${idCampo}-nota`}
+        className={cn(ESTILO_CAMPO, "h-[42px]")}
+      />
+      <p id={`${idCampo}-nota`} className={cn("text-[13px]", error ? "text-[#B42318]" : "text-[#566375]")}>
+        {error || (servicios ? `Lo usan ${plural(servicios, "servicio", "servicios")}; el cambio se ve en todos.` : "Aún no la usa ningún servicio.")}
+      </p>
+      <div className="mt-1 flex gap-2">
+        <button type="submit" disabled={enviando} className={cn(BOTON_PRIMARIO, "h-[38px] px-3.5 text-sm")}>
+          {enviando ? "Guardando…" : "Guardar"}
+        </button>
+        <button type="button" onClick={onCancelar} className={cn(BOTON_SECUNDARIO, "h-[38px] px-3 text-sm")}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
 
-      {/* ── PAGE HEADER (White Editorial Style) ── */}
-      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white border border-slate-100 rounded-2xl  text-emerald-600">
-            <MapPin className="w-8 h-8" />
-          </div>
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
-              Gestión de Sedes
-            </h1>
-            <p className="text-slate-500 mt-2 max-w-lg text-sm">
-              Administración centralizada de ubicaciones y sedes operativas del sistema EVA.
-            </p>
-          </div>
-        </div>
-
-        {/* Summary Stat Card */}
-        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
-          <div className="bg-emerald-100 p-3 rounded-2xl">
-            <Building2 className="h-8 w-8 text-emerald-600" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Sedes</p>
-            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Barra de Controles y Búsqueda */}
-        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
-          <div className="relative flex-grow w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
-            <Input
-              placeholder="Buscar sede por nombre..."
-              value={searchTerm}
-              onChange={(e) => handleSearch(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-emerald-500 text-sm shadow-inner"
-            />
-          </div>
-
-          {/* Items por página */}
-          <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
-            <span className="hidden sm:inline">Mostrar</span>
-            <Select
-              value={itemsPerPage.toString()}
-              onValueChange={(value) => {
-                setItemsPerPage(Number(value));
-                setCurrentPage(1);
-              }}
-            >
-              <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl">
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button
-            onClick={handleOpenAdd}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12 shadow-lg shadow-emerald-100 transition-all font-bold w-full lg:w-auto shrink-0"
-          >
-            <Plus className="w-5 h-5 font-bold" />
-            Nueva Sede
-          </Button>
-        </div>
-
-        {/* Tabla de Resultados */}
-        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
-          {loading && sedesData.length > 0 && (
-            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
-              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
+function TarjetaSede({ sede, sedes, editando, onEditar, onCancelar, onGuardada, onEliminar }) {
+  const nombre = nombreDe(sede);
+  const servicios = num(sede.total_servicios);
+  return (
+    <article className="flex flex-col overflow-hidden rounded-[18px] border border-[#E6EAEF] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)] transition-colors duration-150 hover:border-[#D5DCE4]">
+      <div className="flex flex-col gap-1.5 px-5 pb-4 pt-5">
+        {editando ? (
+          <Renombrar sede={sede} sedes={sedes} onGuardada={onGuardada} onCancelar={onCancelar} />
+        ) : (
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 className="break-words text-xl font-bold leading-tight tracking-[-0.01em]">{nombre}</h2>
+              <span className="text-sm tabular-nums text-[#566375]">
+                {plural(servicios, "servicio", "servicios")} · {plural(num(sede.total_areas), "área", "áreas")}
+              </span>
             </div>
-          )}
-            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && sedesData.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
-              <thead>
-                <tr className="bg-white border-b border-slate-100">
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 w-24">
-                    <button onClick={() => handleSort('id')} className="flex items-center gap-1.5 hover:text-emerald-600 transition-colors">
-                      ID {getSortIcon('id')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort('name')} className="flex items-center gap-1.5 hover:text-emerald-600 transition-colors">
-                      Nombre de la Sede {getSortIcon('name')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right w-40">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={`skel-${i}`} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-5 w-12 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-48 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
-                    </tr>
-                  ))
-                ) : sedesData.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="h-64 text-center">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <MapPin className="h-16 w-16 text-slate-100" />
-                        <span className="text-slate-400 font-medium italic">No se encontraron sedes</span>
-                        {searchTerm && (
-                          <span className="text-xs text-slate-300">Intenta con otro término de búsqueda</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  sedesData.map((item) => (
-                    <tr key={item.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
-                      <td className="px-6 py-4">
-                        <span className="px-2 py-1 bg-slate-100 text-slate-500 text-xs font-mono font-bold rounded-lg">#{item.id}</span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600 font-bold border border-emerald-100/50 group-hover:scale-110 transition-transform">
-                            <MapPin className="w-4 h-4" />
-                          </div>
-                          <span className="font-bold text-slate-700 uppercase tracking-wide">{item.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2 transition-opacity">
-                          <button
-                            onClick={() => handleOpenView(item)}
-                            className="p-2 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
-                            title="Ver detalles"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEdit(item)}
-                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
-                            title="Editar sede"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteRequest(item)}
-                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
-                            title="Eliminar sede"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+            <div className="flex flex-none gap-0.5">
+              <button
+                type="button"
+                onClick={onEditar}
+                aria-label={`Cambiar el nombre de ${nombre}`}
+                title="Cambiar nombre"
+                className={cn(
+                  "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A]",
+                  ENFOQUE
                 )}
-              </tbody>
-            </table>
-
-          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              itemsPerPage={itemsPerPage}
-              onPageChange={(page) => setCurrentPage(page)}
-              showInfo={true}
-            />
+              >
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {/* modal={false}: al abrir un diálogo desde el menú, Radix no deja la página sin clics */}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`Más acciones para ${nombre}`}
+                    className={cn(
+                      "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A]",
+                      ENFOQUE
+                    )}
+                  >
+                    <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[180px] rounded-xl">
+                  <DropdownMenuItem onSelect={onEditar} className="gap-2 rounded-lg">
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                    Cambiar nombre
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={onEliminar}
+                    className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Eliminar
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* AlertDialog para confirmar eliminación */}
-      <AlertDialog
-        open={!!sedeToDelete}
-        onOpenChange={() => setSedeToDelete(null)}
-      >
-        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
-          <AlertDialogHeader>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-3 bg-red-50 rounded-2xl text-red-600">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <AlertDialogTitle className="text-xl font-bold text-slate-900">¿Confirmar Eliminación?</AlertDialogTitle>
+      <dl className="grid grid-cols-3 border-y border-[#EEF1F4]">
+        <Dato etiqueta="Equipos" valor={num(sede.total_equipos)} />
+        <Dato etiqueta="Usuarios" valor={num(sede.total_usuarios)} borde />
+        <Dato etiqueta="Tickets sin cerrar" valor={num(sede.tickets_sin_cerrar)} borde />
+      </dl>
+
+      <div className="flex flex-col gap-2.5 px-5 py-4">
+        <span className="text-[13px] font-semibold text-[#334155]">Servicios por criticidad</span>
+        <Criticidad sede={sede} />
+      </div>
+
+      <div className="mt-auto flex items-center border-t border-[#EEF1F4] bg-[#FAFBFC] px-5 py-3">
+        {servicios > 0 ? (
+          <Link
+            to={`/config/servicios?sede=${encodeURIComponent(sede.name)}`}
+            className={cn("inline-flex items-center gap-1.5 rounded-md text-sm font-semibold text-[#1D4ED8] transition-colors duration-150 hover:text-[#1E40AF]", ENFOQUE)}
+          >
+            Ver sus {enteros.format(servicios)} servicios
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className="text-sm text-[#66727F]">Elígela al crear o editar un servicio.</span>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export default function VistaSedes() {
+  const [sedes, setSedes] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [fallo, setFallo] = useState(false);
+  const [editando, setEditando] = useState(null);
+  const [modalNueva, setModalNueva] = useState(false);
+  // La sede se conserva mientras el diálogo se anima al cerrar
+  const [eliminando, setEliminando] = useState(null);
+  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
+
+  const cargar = async ({ fresco = false } = {}) => {
+    if (fresco) invalidateConfigCache("/v1/sedes");
+    setCargando(true);
+    setFallo(false);
+    try {
+      const res = await cachedGet("/v1/sedes", { per_page: 100, sort_by: "id", sort_order: "asc" });
+      if (!res?.success) throw new Error(res?.message || "Respuesta sin éxito");
+      setSedes(res.data?.data ?? res.data ?? []);
+    } catch (error) {
+      console.error("Error al cargar sedes:", error);
+      setFallo(true);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargar();
+  }, []);
+
+  const reemplazar = (sede) => {
+    invalidateConfigCache("/v1/sedes");
+    setSedes((prev) => (prev.some((s) => s.id === sede.id) ? prev.map((s) => (s.id === sede.id ? sede : s)) : [...prev, sede]));
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
+      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
+            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+              <MapPin className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
             </div>
-            <AlertDialogDescription className="text-slate-500 leading-relaxed">
-              Estás a punto de eliminar permanentemente la sede <span className="font-bold text-slate-800">{sedeToDelete?.name}</span>.
-              Esta acción es irreversible y podría afectar servicios y áreas vinculadas.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="gap-3 mt-4">
-            <AlertDialogCancel onClick={() => setSedeToDelete(null)} className="h-12 rounded-xl text-slate-500 border-slate-200">
-              Conservar Registro
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
-            >
-              Sí, Eliminar Definitivamente
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Sedes</h1>
+              <p className="max-w-[66ch] text-[15px] leading-normal text-[#566375]">
+                Cada sede agrupa servicios, áreas y equipos. Los servicios eligen su sede; aquí ves cuánto depende de cada una.
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={() => setModalNueva(true)} className={BOTON_PRIMARIO}>
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Nueva sede
+          </button>
+        </header>
+
+        {fallo && sedes.length === 0 ? (
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
+            <p className="text-base font-semibold">No se pudieron cargar las sedes</p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">Revisa la conexión con el servidor e inténtalo de nuevo.</p>
+            <button type="button" onClick={() => cargar({ fresco: true })} disabled={cargando} className={cn(BOTON_SECUNDARIO, "mt-1.5 h-9 px-3.5 text-sm")}>
+              <RotateCw className={cn("h-4 w-4", cargando && "animate-spin")} aria-hidden="true" />
+              Reintentar
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2 xl:grid-cols-3" aria-busy={cargando}>
+            {cargando && sedes.length === 0
+              ? Array.from({ length: 3 }, (_, i) => (
+                  <div key={i} className="flex animate-pulse flex-col gap-4 rounded-[18px] border border-[#E6EAEF] bg-white p-5" aria-hidden="true">
+                    <div className="h-5 w-40 rounded bg-[#E9EDF2]" />
+                    <div className="h-4 w-32 rounded bg-[#F1F5F9]" />
+                    <div className="h-14 rounded-xl bg-[#F1F5F9]" />
+                    <div className="h-2.5 rounded-full bg-[#F1F5F9]" />
+                  </div>
+                ))
+              : sedes.map((sede) => (
+                  <TarjetaSede
+                    key={sede.id}
+                    sede={sede}
+                    sedes={sedes}
+                    editando={editando === sede.id}
+                    onEditar={() => setEditando(sede.id)}
+                    onCancelar={() => setEditando(null)}
+                    onGuardada={(guardada) => {
+                      reemplazar(guardada);
+                      setEditando(null);
+                    }}
+                    onEliminar={() => {
+                      setEliminando(sede);
+                      setConfirmarAbierto(true);
+                    }}
+                  />
+                ))}
+          </div>
+        )}
+      </div>
 
       <UIModalSedes
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        mode={modalMode}
-        data={selectedItem}
-        onSave={handleSave}
+        isOpen={modalNueva}
+        sedes={sedes}
+        onClose={(creada) => {
+          setModalNueva(false);
+          if (creada === true) cargar({ fresco: true });
+          else if (creada) reemplazar(creada);
+        }}
+      />
+      <UIModalEliminarSede
+        isOpen={confirmarAbierto}
+        sede={eliminando}
+        onClose={() => setConfirmarAbierto(false)}
+        onSuccess={(borrada) => {
+          invalidateConfigCache("/v1/sedes");
+          setSedes((prev) => prev.filter((s) => s.id !== borrada.id));
+        }}
       />
     </div>
   );

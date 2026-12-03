@@ -522,7 +522,7 @@ export function AddEquipmentModal({
 
     try {
       // archivo_pdf contiene solo el nombre del archivo, la carpeta es fija: registros_sanitarios/
-      const base = import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001";
+      const base = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001";
       const fileUrl = `${base}/storage/registros_sanitarios/${registroSeleccionado.archivo_pdf}`;
 
       console.log("🔗 URL PDF INVIMA:", fileUrl);

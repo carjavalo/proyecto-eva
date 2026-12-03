@@ -1,460 +1,702 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Edit, Trash2, Plus, Search, Settings, Eye,
-  ArrowUpDown, ArrowUp, ArrowDown, Loader2, Building2,
-} from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import httpService from "@/services/httpService";
 import { cachedGet, invalidateConfigCache } from "@/services/configDataCache";
-import Pagination from "@/components/common/Pagination";
-import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
-import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Plus,
+  Search,
+  Building2,
+  Eye,
+  Pencil,
+  Trash2,
+  Ellipsis,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
+  RotateCw,
+  Power,
+  PowerOff,
+} from "lucide-react";
+import {
+  formatoSede,
+  formatoPiso,
+  formatoZona,
+  nombreGrupo,
+  nivelDe,
+  estiloNivel,
+  esActivo,
+} from "@/utils/servicios";
 
-// Modales
-import UIModalAgregarServicio  from "@/components/modals/ui-modal-agregar-servicio";
-import UIModalEditarServicio   from "@/components/modals/ui-modal-editar-servicio";
+import UIModalAgregarServicio from "@/components/modals/ui-modal-agregar-servicio";
+import UIModalEditarServicio from "@/components/modals/ui-modal-editar-servicio";
 import UIModalEliminarServicio from "@/components/modals/ui-modal-eliminar-servicio";
-import UIModalAgregarArea      from "@/components/modals/ui-modal-agregar-area";
-import UIModalVerServicio      from "@/components/modals/ui-modal-ver-servicio";
+import UIModalVerServicio from "@/components/modals/ui-modal-ver-servicio";
+
+// La vista filtra, cuenta y ordena en el navegador, así que trae todos los servicios por bloques
+const POR_PAGINA_API = 500;
+const FILAS_POR_PAGINA = 25;
+
+const SOMBRA_TARJETA = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
+const ENFOQUE = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]";
+// Zona va dentro de Ubicación: con el menú lateral abierto, en una pantalla de 1280 px no caben 6 columnas
+const COLUMNAS = "grid-cols-[minmax(220px,1.6fr)_150px_minmax(200px,1.2fr)_84px_150px]";
+
+const FILTROS_NIVEL = [
+  { clave: "todas", etiqueta: "Todas" },
+  { clave: 1, etiqueta: "Muy alta" },
+  { clave: 2, etiqueta: "Alta" },
+  { clave: 3, etiqueta: "Media" },
+  { clave: 4, etiqueta: "Baja" },
+];
+
+const normalizar = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+const enteros = new Intl.NumberFormat("es-CO");
+
+const mensajeDeError = (error, respaldo) => {
+  const errores = error.response?.data?.errors;
+  const primero = errores && Object.values(errores).flat()[0];
+  return primero || error.response?.data?.message || respaldo;
+};
+
+async function cargarServicios() {
+  const params = { per_page: POR_PAGINA_API, order_by: "s.name", order_direction: "asc" };
+  const primera = await cachedGet("/v1/servicios", { ...params, page: 1 });
+  if (!primera?.success) throw new Error(primera?.message || "Respuesta inesperada del servidor");
+
+  let items = primera.data?.data ?? [];
+  const paginas = Number(primera.data?.last_page) || 1;
+  if (paginas > 1) {
+    const resto = await Promise.all(
+      Array.from({ length: paginas - 1 }, (_, i) => cachedGet("/v1/servicios", { ...params, page: i + 2 }))
+    );
+    resto.forEach((res) => {
+      items = items.concat(res?.data?.data ?? []);
+    });
+  }
+  return items;
+}
+
+function NivelPill({ nivel }) {
+  const estilo = estiloNivel(nivel);
+  return (
+    <span
+      className="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold"
+      style={{ background: estilo.fondo, color: estilo.color }}
+    >
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: estilo.punto }} aria-hidden="true" />
+      {estilo.nombre}
+    </span>
+  );
+}
+
+function Inactivo() {
+  return (
+    <span className="inline-flex h-[22px] flex-none items-center rounded-full bg-[#F2F4F7] px-2 text-xs font-semibold text-[#475467]">
+      Inactivo
+    </span>
+  );
+}
+
+function MenuAcciones({ servicio, onVer, onCambiarEstado, onEliminar }) {
+  return (
+    // modal={false}: al abrir un diálogo desde el menú, Radix no deja la página sin clics
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Más acciones para ${servicio.name}`}
+          className={`inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A] ${ENFOQUE}`}
+        >
+          <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-[190px] rounded-xl">
+        <DropdownMenuItem onSelect={() => onVer(servicio)} className="gap-2 rounded-lg">
+          <Eye className="h-4 w-4" aria-hidden="true" />
+          Ver detalle
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onCambiarEstado(servicio)} className="gap-2 rounded-lg">
+          {servicio.activo ? (
+            <PowerOff className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Power className="h-4 w-4" aria-hidden="true" />
+          )}
+          {servicio.activo ? "Desactivar" : "Activar"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => onEliminar(servicio)}
+          className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          Eliminar
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function BotonEditar({ servicio, onEditar }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onEditar(servicio)}
+      aria-label={`Editar ${servicio.name}`}
+      className={`inline-flex h-[34px] items-center gap-1.5 rounded-[10px] border border-[#DCE2E9] bg-white px-3 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9] ${ENFOQUE}`}
+    >
+      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+      Editar
+    </button>
+  );
+}
 
 export default function VistaServiciosPrincipal() {
-
-  // ── Modales ──────────────────────────────────────────────
-  const [isAddModalOpen,    setIsAddModalOpen]    = useState(false);
-  const [isEditModalOpen,   setIsEditModalOpen]   = useState(false);
+  // ── Modales ──
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isAreaModalOpen,   setIsAreaModalOpen]   = useState(false);
-  const [isViewModalOpen,   setIsViewModalOpen]   = useState(false);
-  const [selectedService,   setSelectedService]   = useState(null);
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [selectedService, setSelectedService] = useState(null);
 
-  // ── Datos ─────────────────────────────────────────────────
-  const [servicios,    setServicios]    = useState([]);
-  const [loading,      setLoading]      = useState(true);
-  const [inputSearch,  setInputSearch]  = useState("");
-  const [searchTerm,   setSearchTerm]   = useState("");
+  // ── Datos ──
+  const [servicios, setServicios] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(false);
 
-  // ── Paginación ────────────────────────────────────────────
-  const [currentPage,  setCurrentPage]  = useState(1);
-  const [totalPages,   setTotalPages]   = useState(1);
-  const [totalItems,   setTotalItems]   = useState(0);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
+  // ── Filtros y orden ──
+  const [busqueda, setBusqueda] = useState("");
+  const [nivel, setNivel] = useState("todas");
+  // Desde Sedes se llega con ?sede=NOMBRE para ver solo los servicios de esa sede
+  const [parametros] = useSearchParams();
+  const [sede, setSede] = useState(() => parametros.get("sede") || "todas");
+  const [orden, setOrden] = useState({ campo: "nivel", dir: "asc" });
+  const [pagina, setPagina] = useState(1);
 
-  // ── Ordenamiento ──────────────────────────────────────────
-  const [sortField,     setSortField]     = useState("s.name");
-  const [sortDirection, setSortDirection] = useState("asc");
-
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDirection(prev => prev === "asc" ? "desc" : "asc");
-    } else {
-      setSortField(field);
-      setSortDirection("asc");
-    }
-    setCurrentPage(1);
-  };
-
-  const getSortIcon = (field) => {
-    if (sortField !== field) return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
-    return sortDirection === "asc"
-      ? <ArrowUp   className="w-3.5 h-3.5 text-blue-500" />
-      : <ArrowDown className="w-3.5 h-3.5 text-blue-500" />;
-  };
-
-  // ── Fetch ─────────────────────────────────────────────────
-  const fetchServicios = useCallback(async () => {
+  const fetchServicios = async () => {
     setLoading(true);
     try {
-      const params = {
-        page:            currentPage,
-        per_page:        itemsPerPage,
-        order_by:        sortField,
-        order_direction: sortDirection,
-      };
-      if (searchTerm) params.search = searchTerm;
-
-      console.log('🌐 [SERVICIOS] Fetching data...', { currentPage, itemsPerPage, searchTerm });
-      const res = await cachedGet("/v1/servicios", params);
-
-      // Estructuras posibles: res.data.data (paginator) o res.data (array)
-      let rawItems = [];
-      let metaInfo = { last_page: 1, total: 0 };
-
-      if (res?.data && res.data.data) {
-        rawItems = res.data.data;
-        metaInfo = res.data;
-      } else if (Array.isArray(res?.data)) {
-        rawItems = res.data;
-        metaInfo = res.pagination || {};
-      }
-
-      console.log('📦 [SERVICIOS] RAW Items count:', rawItems.length);
-      console.log('🔍 [SERVICIOS] Primer item (KEYS):', rawItems.length > 0 ? Object.keys(rawItems[0]) : 'vacío');
-      console.log('🔍 [SERVICIOS] Primer item (VALUE):', rawItems.length > 0 ? rawItems[0] : 'vacío');
-
-      setServicios(rawItems);
-      setTotalPages(metaInfo.last_page || 1);
-      setTotalItems(metaInfo.total     || rawItems.length);
-    } catch (err) {
-      console.error('❌ [SERVICIOS] Error en fetch:', err);
-      toast.error("Error al cargar servicios");
+      setServicios(await cargarServicios());
+      setErrorCarga(false);
+    } catch (error) {
+      console.error("Error al cargar servicios:", error);
+      setErrorCarga(true);
+      toast.error("No se pudieron cargar los servicios");
     } finally {
       setLoading(false);
     }
-  }, [currentPage, itemsPerPage, searchTerm, sortField, sortDirection]);
-
-  useEffect(() => { fetchServicios(); }, [fetchServicios]);
-
-  // ── Búsqueda manual ───────────────────────────────────────
-  const triggerSearch = () => {
-    setSearchTerm(inputSearch);
-    setCurrentPage(1);
   };
 
-  // ── Toggle estado ─────────────────────────────────────────
-  const toggleStatus = async (s) => {
-    const isActive = s.is_active == 1 || s.is_active === true || s.activo == 1 || s.status == 1;
-    const newVal = isActive ? 0 : 1;
-    setServicios((prev) =>
-      prev.map((item) =>
-        item.id === s.id ? { ...item, is_active: newVal, status: newVal } : item
-      )
+  useEffect(() => {
+    fetchServicios();
+  }, []);
+
+  // Cualquier cambio de filtro u orden vuelve a la primera página
+  useEffect(() => {
+    setPagina(1);
+  }, [busqueda, nivel, sede, orden]);
+
+  const items = useMemo(
+    () =>
+      servicios.map((s) => {
+        const { zona, responsable } = formatoZona(s.zona_nombre);
+        return {
+          ...s,
+          nivel: nivelDe(s),
+          activo: esActivo(s),
+          grupoTxt: nombreGrupo(s.grupo_habilitacion),
+          sedeTxt: formatoSede(s.sede_nombre),
+          pisoTxt: formatoPiso(s.piso_nombre),
+          zonaTxt: zona,
+          responsable,
+          equipos: Number(s.total_equipos) || 0,
+        };
+      }),
+    [servicios]
+  );
+
+  // Sedes que existen en los datos, de la que tiene más servicios a la que tiene menos
+  const sedes = useMemo(() => {
+    const conteo = new Map();
+    items.forEach((s) => {
+      if (s.sede_nombre) conteo.set(s.sede_nombre, (conteo.get(s.sede_nombre) ?? 0) + 1);
+    });
+    return [...conteo.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([valor, cantidad]) => ({ valor, etiqueta: formatoSede(valor), cantidad }));
+  }, [items]);
+
+  // Si la sede que vino en la dirección no tiene servicios (o ya no existe), se muestran todas
+  useEffect(() => {
+    if (sede !== "todas" && sedes.length > 0 && !sedes.some((s) => s.valor === sede)) setSede("todas");
+  }, [sedes, sede]);
+
+  const porSede = useMemo(() => items.filter((s) => sede === "todas" || s.sede_nombre === sede), [items, sede]);
+
+  const conteos = useMemo(() => {
+    const base = { todas: porSede.length, 1: 0, 2: 0, 3: 0, 4: 0 };
+    porSede.forEach((s) => {
+      base[s.nivel] += 1;
+    });
+    return base;
+  }, [porSede]);
+
+  const consulta = normalizar(busqueda.trim());
+  const hayBusqueda = consulta.length > 0;
+
+  const filtrados = useMemo(() => {
+    const lista = porSede
+      .filter((s) => nivel === "todas" || s.nivel === nivel)
+      .filter(
+        (s) =>
+          !hayBusqueda ||
+          [s.name, s.code, s.grupoTxt, s.sedeTxt, s.pisoTxt, s.zonaTxt, s.responsable].some((campo) =>
+            normalizar(campo).includes(consulta)
+          )
+      );
+    const dir = orden.dir === "asc" ? 1 : -1;
+    const porNombre = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "es", { numeric: true });
+    return lista.sort((a, b) => {
+      if (orden.campo === "name") return porNombre(a, b) * dir;
+      if (orden.campo === "equipos") return (a.equipos - b.equipos) * dir || porNombre(a, b);
+      // Criticidad: a igual nivel, primero los servicios con más equipos
+      return (a.nivel - b.nivel) * dir || b.equipos - a.equipos || porNombre(a, b);
+    });
+  }, [porSede, nivel, consulta, hayBusqueda, orden]);
+
+  const paginas = Math.max(1, Math.ceil(filtrados.length / FILAS_POR_PAGINA));
+  const paginaActual = Math.min(pagina, paginas);
+  const inicio = (paginaActual - 1) * FILAS_POR_PAGINA;
+  const enPantalla = filtrados.slice(inicio, inicio + FILAS_POR_PAGINA);
+
+  const ordenarPor = (campo) =>
+    setOrden((prev) =>
+      prev.campo === campo
+        ? { campo, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : // Equipos empieza de mayor a menor: lo útil es ver primero los que más tienen
+          { campo, dir: campo === "equipos" ? "desc" : "asc" }
     );
-    try {
-      await httpService.put(`/v1/servicios/${s.id}`, { is_active: newVal });
-      invalidateConfigCache('/v1/servicios');
-      toast.success(newVal === 1 ? "Servicio activado" : "Servicio desactivado");
-    } catch (error) {
-      setServicios((prev) => prev.map((item) => (item.id === s.id ? s : item)));
-      toast.error(error.response?.data?.message || "Error al cambiar estado");
-    }
-  };
 
-  // ── Acciones ──────────────────────────────────────────────
-  const handleView   = (s) => { setSelectedService(s); setIsViewModalOpen(true);   };
-  const handleEdit   = (s) => { setSelectedService(s); setIsEditModalOpen(true);   };
-  const handleDelete = (s) => { setSelectedService(s); setIsDeleteModalOpen(true); };
+  // ── Acciones ──
+  const handleView = (s) => {
+    setSelectedService(s);
+    setIsViewModalOpen(true);
+  };
+  const handleEdit = (s) => {
+    setSelectedService(s);
+    setIsViewModalOpen(false);
+    setIsEditModalOpen(true);
+  };
+  const handleDelete = (s) => {
+    setSelectedService(s);
+    setIsDeleteModalOpen(true);
+  };
 
   const handleModalClose = (refresh = false) => {
     setIsAddModalOpen(false);
     setIsEditModalOpen(false);
     setIsDeleteModalOpen(false);
-    setSelectedService(null);
-    if (refresh) { invalidateConfigCache('/v1/servicios'); fetchServicios(); }
+    if (refresh) {
+      invalidateConfigCache("/v1/servicios");
+      fetchServicios();
+    }
   };
 
-  // ── Render ────────────────────────────────────────────────
-  if (loading && servicios.length === 0) {
-    return <ConfigPageSkeleton columns={9} rows={7} accentColor="blue" />;
+  // El backend exige el nombre en cada PUT; sin los demás campos no toca la ubicación ni el grupo
+  const cambiarEstado = async (s) => {
+    const nuevo = s.activo ? 0 : 1;
+    const marcar = (valor) =>
+      setServicios((prev) => prev.map((item) => (item.id === s.id ? { ...item, is_active: valor } : item)));
+    marcar(nuevo);
+    try {
+      await httpService.put(`/v1/servicios/${s.id}`, { name: s.name, is_active: nuevo });
+      invalidateConfigCache("/v1/servicios");
+      toast.success(nuevo ? `${s.name} quedó activo` : `${s.name} quedó inactivo`, {
+        description: nuevo ? undefined : "Ya no se ofrece al registrar equipos ni tickets nuevos.",
+        action: { label: "Deshacer", onClick: () => cambiarEstado({ ...s, activo: Boolean(nuevo) }) },
+      });
+    } catch (error) {
+      marcar(s.activo ? 1 : 0);
+      toast.error(mensajeDeError(error, "No se pudo cambiar el estado del servicio"));
+    }
+  };
+
+  const cargandoPrimeraVez = loading && servicios.length === 0;
+
+  let vacioTitulo = "Aún no hay servicios";
+  let vacioTexto = "Crea el primer servicio para poder ubicar equipos y priorizar tickets.";
+  if (hayBusqueda) {
+    vacioTitulo = `Sin resultados para “${busqueda.trim()}”`;
+    vacioTexto = "Ningún servicio coincide. Prueba con otra palabra, un piso (“piso 4”) o una zona (“zona 7”).";
+  } else if (servicios.length > 0) {
+    vacioTitulo = "No hay servicios con este filtro";
+    vacioTexto = "Cambia la criticidad o la sede para ver otros servicios.";
   }
 
+  const accionesFila = {
+    onVer: handleView,
+    onCambiarEstado: cambiarEstado,
+    onEliminar: handleDelete,
+  };
+
+  const cabecera = (campo, etiqueta, alinear = "left") => {
+    const activo = orden.campo === campo;
+    return (
+      <div
+        role="columnheader"
+        aria-sort={activo ? (orden.dir === "asc" ? "ascending" : "descending") : "none"}
+        className={`flex ${alinear === "right" ? "justify-end" : ""}`}
+      >
+        <button
+          type="button"
+          onClick={() => ordenarPor(campo)}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-md text-[13px] font-semibold transition-colors duration-150 hover:text-[#0F172A] ${
+            activo ? "text-[#0F172A]" : "text-[#566375]"
+          } ${ENFOQUE}`}
+        >
+          {etiqueta}
+          <ArrowDown
+            className={`h-3.5 w-3.5 transition-transform duration-150 ${activo ? "opacity-100" : "opacity-35"} ${
+              activo && orden.dir === "asc" ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
-
-      {/* ── PAGE HEADER (White Editorial Style) ── */}
-      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white border border-slate-100 rounded-2xl  text-blue-600">
-            <Settings className="w-8 h-8" />
+    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
+      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+        {/* ── Encabezado ── */}
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
+            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+              <Building2 className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Servicios</h1>
+              <p className="max-w-[66ch] text-[15px] leading-normal text-[#566375]">
+                Servicios del hospital y su criticidad. La criticidad sale del grupo de habilitación y fija el plazo de
+                primera respuesta de los tickets.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
-              Gestión de Servicios
-            </h1>
-            <p className="text-slate-500 mt-2 max-w-lg text-sm">
-              Administración centralizada de servicios hospitalarios del sistema EVA.
-            </p>
-          </div>
-        </div>
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(true)}
+            className={`inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-[18px] text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.12),0_4px_12px_rgba(37,99,235,0.18)] transition-colors duration-150 hover:bg-[#1D4ED8] ${ENFOQUE}`}
+          >
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Nuevo servicio
+          </button>
+        </header>
 
-        {/* Summary Stat Card */}
-        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
-          <div className="bg-blue-100 p-3 rounded-2xl">
-            <Building2 className="h-8 w-8 text-blue-600" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Servicios</p>
-            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Barra de Controles y Búsqueda */}
-        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
-          <div className="relative flex-grow w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Buscar por nombre, código, zona, sede..."
-              value={inputSearch}
-              onChange={(e) => setInputSearch(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && triggerSearch()}
-              className="w-full pl-11 pr-10 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500 text-sm shadow-inner outline-none"
+        {/* ── Búsqueda y filtros ── */}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative block min-w-0 flex-[1_1_280px]">
+            <span className="sr-only">Buscar servicio</span>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
+              aria-hidden="true"
             />
-            <button
-              onClick={triggerSearch}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
+            <Input
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por servicio, piso o zona…"
+              className="h-11 rounded-xl border-[#DCE2E9] bg-white pl-[42px] pr-3.5 text-base text-[#0F172A] shadow-none placeholder:text-[#66727F] focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25 md:text-[15px]"
+            />
+          </label>
+
+          <div aria-label="Filtrar por criticidad" className="inline-flex flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1">
+            {FILTROS_NIVEL.map(({ clave, etiqueta }) => {
+              const activo = nivel === clave;
+              const estilo = clave === "todas" ? null : estiloNivel(clave);
+              return (
+                <button
+                  key={clave}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setNivel(clave)}
+                  className={`inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150 ${ENFOQUE} ${
+                    activo
+                      ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]"
+                      : "text-[#475467] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {estilo && (
+                    <span className="h-2 w-2 rounded-full" style={{ background: estilo.punto }} aria-hidden="true" />
+                  )}
+                  {etiqueta}
+                  <span className="text-xs font-semibold tabular-nums text-[#566375]">{conteos[clave]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <Select value={String(sede)} onValueChange={setSede}>
+            <SelectTrigger
+              aria-label="Filtrar por sede"
+              className="h-11 min-w-[176px] rounded-xl border-[#DCE2E9] bg-white px-3.5 text-[15px] font-medium text-[#0F172A] shadow-none data-[size=default]:h-11 focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25"
             >
-              <Search className="w-4 h-4" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="rounded-xl">
+              <SelectItem value="todas" className="rounded-lg">
+                Todas las sedes
+              </SelectItem>
+              {sedes.map(({ valor, etiqueta, cantidad }) => (
+                <SelectItem key={valor} value={valor} className="rounded-lg">
+                  {etiqueta}
+                  <span className="ml-1 text-xs tabular-nums text-[#566375]">{cantidad}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* ── Lista ── */}
+        {errorCarga && servicios.length === 0 ? (
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
+            <p className="text-base font-semibold">No se pudieron cargar los servicios</p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">
+              Revisa la conexión con el servidor e inténtalo de nuevo.
+            </p>
+            <button
+              type="button"
+              onClick={fetchServicios}
+              disabled={loading}
+              className={`mt-1.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:opacity-60 ${ENFOQUE}`}
+            >
+              <RotateCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              Reintentar
             </button>
           </div>
-
-          {/* Items por página */}
-          <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
-            <span className="hidden sm:inline">Mostrar</span>
-            <Select
-              value={itemsPerPage.toString()}
-              onValueChange={(v) => { setItemsPerPage(Number(v)); setCurrentPage(1); }}
-            >
-              <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl">
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button
-            onClick={() => setIsAddModalOpen(true)}
-            className="bg-blue-600 hover:bg-blue-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12  transition-all font-bold w-full lg:w-auto shrink-0"
+        ) : (
+          <section
+            className={`overflow-hidden rounded-2xl border border-[#E6EAEF] bg-white ${SOMBRA_TARJETA}`}
+            aria-busy={loading}
           >
-            <Plus className="w-5 h-5 font-bold" />
-            Nuevo Servicio
-          </Button>
-        </div>
-
-        {/* Tabla de Resultados */}
-        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
-          {loading && servicios.length > 0 && (
-            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
-              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
+            {/* Escritorio: tabla */}
+            <div className="hidden overflow-x-auto lg:block">
+              <div role="table" aria-label="Servicios" className="min-w-[840px]">
+                <div role="rowgroup">
+                  <div
+                    role="row"
+                    className={`grid ${COLUMNAS} h-[46px] items-center gap-4 border-b border-[#EEF1F4] px-5`}
+                  >
+                    {cabecera("name", "Servicio")}
+                    {cabecera("nivel", "Criticidad")}
+                    <div role="columnheader" className="text-[13px] font-semibold text-[#566375]">
+                      Ubicación
+                    </div>
+                    {cabecera("equipos", "Equipos", "right")}
+                    <div role="columnheader" className="text-right text-[13px] font-semibold text-[#566375]">
+                      Acciones
+                    </div>
+                  </div>
+                </div>
+                <div
+                  role="rowgroup"
+                  className={`transition-opacity duration-200 ${loading && !cargandoPrimeraVez ? "opacity-60" : ""}`}
+                >
+                  {cargandoPrimeraVez
+                    ? Array.from({ length: 8 }, (_, i) => (
+                        <div
+                          key={i}
+                          role="row"
+                          className={`grid ${COLUMNAS} min-h-[64px] animate-pulse items-center gap-4 border-b border-[#F1F4F7] px-5`}
+                          aria-hidden="true"
+                        >
+                          <div className="flex flex-col gap-2">
+                            <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
+                            <div className="h-3 w-28 rounded bg-[#F1F5F9]" />
+                          </div>
+                          <div className="h-6 w-20 rounded-full bg-[#F1F5F9]" />
+                          <div className="flex flex-col gap-2">
+                            <div className="h-4 w-36 rounded bg-[#F1F5F9]" />
+                            <div className="h-3 w-24 rounded bg-[#F1F5F9]" />
+                          </div>
+                          <div className="ml-auto h-4 w-10 rounded bg-[#F1F5F9]" />
+                          <div className="ml-auto h-[34px] w-24 rounded-[10px] bg-[#F1F5F9]" />
+                        </div>
+                      ))
+                    : enPantalla.map((s) => {
+                        const estilo = estiloNivel(s.nivel);
+                        return (
+                          <div
+                            key={s.id}
+                            role="row"
+                            className={`grid ${COLUMNAS} min-h-[64px] items-center gap-4 border-b border-[#F1F4F7] px-5 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC]`}
+                          >
+                            <div role="cell" className="flex min-w-0 flex-col gap-0.5">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className={`break-words text-[15px] font-semibold ${s.activo ? "text-[#0F172A]" : "text-[#566375]"}`}
+                                >
+                                  {s.name}
+                                </span>
+                                {!s.activo && <Inactivo />}
+                              </span>
+                              <span className={`text-[13px] ${s.grupoTxt ? "text-[#566375]" : "text-[#B54708]"}`}>
+                                {s.grupoTxt ?? "Sin grupo de habilitación"}
+                              </span>
+                            </div>
+                            <div role="cell" className="flex flex-col items-start gap-1">
+                              <NivelPill nivel={s.nivel} />
+                              <span className="text-xs tabular-nums text-[#566375]">Responder en {estilo.plazo}</span>
+                            </div>
+                            <div role="cell" className="flex min-w-0 flex-col gap-0.5">
+                              <span className={`text-sm ${s.sedeTxt ? "text-[#0F172A]" : "text-[#66727F]"}`}>
+                                {[s.sedeTxt ?? "Sin sede", s.pisoTxt].filter(Boolean).join(" · ")}
+                              </span>
+                              <span className={`truncate text-[13px] ${s.zonaTxt ? "text-[#566375]" : "text-[#66727F]"}`}>
+                                {s.zonaTxt ? [s.zonaTxt, s.responsable].filter(Boolean).join(" · ") : "Sin zona"}
+                              </span>
+                            </div>
+                            <div
+                              role="cell"
+                              className={`text-right text-[15px] font-semibold tabular-nums ${s.equipos ? "text-[#0F172A]" : "text-[#66727F]"}`}
+                            >
+                              {s.equipos ? enteros.format(s.equipos) : "—"}
+                            </div>
+                            <div role="cell" className="flex items-center justify-end gap-1.5">
+                              <BotonEditar servicio={s} onEditar={handleEdit} />
+                              <MenuAcciones servicio={s} {...accionesFila} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                </div>
+              </div>
             </div>
-          )}
-            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && servicios.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
-              <thead>
-                <tr className="bg-[#F8FAFC] border-b border-slate-100">
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort("s.name")} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Servicio {getSortIcon("s.name")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort("s.code")} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Código {getSortIcon("s.code")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort("zona_nombre")} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Zona {getSortIcon("zona_nombre")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort("sede_nombre")} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
-                      Sede {getSortIcon("sede_nombre")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    Piso / Centro
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
-                    <button onClick={() => handleSort("total_equipos")} className="flex items-center justify-center gap-1.5 hover:text-blue-600 transition-colors w-full">
-                      Equipos {getSortIcon("total_equipos")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
-                    <button onClick={() => handleSort("total_usuarios")} className="flex items-center justify-center gap-1.5 hover:text-blue-600 transition-colors w-full">
-                      Usuarios {getSortIcon("total_usuarios")}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
-                    Estado
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right w-40">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
 
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={`skel-${i}`} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-4 w-32 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-16 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-20 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-24 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-20 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4 text-center"><div className="h-5 w-10 bg-slate-100 rounded-full mx-auto" /></td>
-                      <td className="px-6 py-4 text-center"><div className="h-5 w-10 bg-slate-100 rounded-full mx-auto" /></td>
-                      <td className="px-6 py-4 text-center"><div className="h-5 w-16 bg-slate-100 rounded-full mx-auto" /></td>
-                      <td className="px-6 py-4 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
-                    </tr>
+            {/* Móvil: lista */}
+            <ul
+              className={`flex flex-col lg:hidden ${loading && !cargandoPrimeraVez ? "opacity-60" : ""}`}
+              aria-label="Servicios"
+            >
+              {cargandoPrimeraVez
+                ? Array.from({ length: 5 }, (_, i) => (
+                    <li key={i} className="flex animate-pulse flex-col gap-2.5 border-b border-[#F1F4F7] p-4" aria-hidden="true">
+                      <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
+                      <div className="h-3 w-32 rounded bg-[#F1F5F9]" />
+                      <div className="h-6 w-24 rounded-full bg-[#F1F5F9]" />
+                    </li>
                   ))
-                ) : servicios.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="h-64 text-center">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <Building2 className="h-16 w-16 text-slate-100" />
-                        <span className="text-slate-400 font-medium italic">No se encontraron servicios</span>
-                        {searchTerm && (
-                          <span className="text-xs text-slate-300">Intenta con otro término de búsqueda</span>
-                        )}
+                : enPantalla.map((s) => (
+                    <li key={s.id} className="flex flex-col gap-2.5 border-b border-[#F1F4F7] p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className={`text-[15px] font-semibold ${s.activo ? "" : "text-[#566375]"}`}>{s.name}</span>
+                            {!s.activo && <Inactivo />}
+                          </span>
+                          <span className={`text-[13px] ${s.grupoTxt ? "text-[#566375]" : "text-[#B54708]"}`}>
+                            {s.grupoTxt ?? "Sin grupo de habilitación"}
+                          </span>
+                        </div>
+                        <MenuAcciones servicio={s} {...accionesFila} />
                       </div>
-                    </td>
-                  </tr>
-                ) : (
-                  servicios.map((s) => (
-                    <tr key={s.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
-
-                      {/* Servicio */}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 font-bold border border-blue-100/50 group-hover:scale-110 transition-transform">
-                            <Settings className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <span className="font-bold text-slate-700 uppercase tracking-wide text-sm">{s.name}</span>
-                            {s.description && (
-                              <div className="text-xs text-slate-400 mt-0.5 truncate max-w-[200px]">{s.description}</div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Código */}
-                      <td className="px-6 py-4">
-                        <span className="font-mono text-sm font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg">
-                          {s.code ?? "—"}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-[#566375]">
+                        <NivelPill nivel={s.nivel} />
+                        <span className="tabular-nums">Responder en {estiloNivel(s.nivel).plazo}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#566375]">
+                        <span>
+                          {[s.sedeTxt, s.pisoTxt, s.zonaTxt].filter(Boolean).join(" · ") || "Sin ubicación"}
                         </span>
-                      </td>
-
-                      {/* Zona */}
-                      <td className="px-6 py-4">
-                        {(s.zona_nombre || s.zona) ? (
-                          <span className="px-2.5 py-1 bg-green-50 text-green-700 text-xs font-bold rounded-lg">
-                            {s.zona_nombre || s.zona}
-                          </span>
-                        ) : <span className="text-slate-300 text-xs">—</span>}
-                      </td>
-
-                      {/* Sede */}
-                      <td className="px-6 py-4">
-                        {(s.sede_nombre || s.sede) ? (
-                          <span className="px-2.5 py-1 bg-purple-50 text-purple-700 text-xs font-bold rounded-lg">
-                            {s.sede_nombre || s.sede}
-                          </span>
-                        ) : <span className="text-slate-300 text-xs">—</span>}
-                      </td>
-
-                      {/* Piso / Centro */}
-                      <td className="px-6 py-4">
-                        <div className="text-xs text-slate-600">
-                          {(s.piso_nombre || s.piso) ? <div><span className="font-semibold">Piso:</span> {s.piso_nombre || s.piso}</div> : null}
-                          {(s.centro_nombre || s.centro) ? <div><span className="font-semibold">Centro:</span> {s.centro_nombre || s.centro}</div> : null}
-                          {!(s.piso_nombre || s.piso) && !(s.centro_nombre || s.centro) && <span className="text-slate-300">—</span>}
-                        </div>
-                      </td>
-
-                      {/* Equipos */}
-                      <td className="px-6 py-4 text-center">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 text-orange-600 text-xs font-bold">
-                          <span className="w-1.5 h-1.5 bg-orange-400 rounded-full" />
-                          {s.total_equipos ?? s.cant_equipos ?? 0}
+                        <span className="tabular-nums">
+                          <strong className="font-semibold text-[#0F172A]">{enteros.format(s.equipos)}</strong>{" "}
+                          {s.equipos === 1 ? "equipo" : "equipos"}
                         </span>
-                      </td>
+                      </div>
+                      <BotonEditar servicio={s} onEditar={handleEdit} />
+                    </li>
+                  ))}
+            </ul>
 
-                      {/* Usuarios */}
-                      <td className="px-6 py-4 text-center">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-600 text-xs font-bold">
-                          <span className="w-1.5 h-1.5 bg-teal-400 rounded-full" />
-                          {s.total_usuarios ?? s.cant_usuarios ?? 0}
-                        </span>
-                      </td>
-
-                      {/* Estado */}
-                      <td className="px-6 py-4 text-center">
-                        <div className="flex flex-col items-center gap-1">
-                          <Switch
-                            checked={!!(s.is_active == 1 || s.is_active === true || s.activo == 1 || s.status == 1)}
-                            onCheckedChange={() => toggleStatus(s)}
-                            className="data-[state=checked]:bg-green-500"
-                          />
-                          <span className={`text-[10px] font-semibold ${
-                            (s.is_active == 1 || s.is_active === true || s.activo == 1 || s.status == 1)
-                              ? "text-green-600"
-                              : "text-slate-400"
-                          }`}>
-                            {(s.is_active == 1 || s.is_active === true || s.activo == 1 || s.status == 1) ? "ACTIVO" : "INACTIVO"}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Acciones */}
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2 transition-opacity">
-                          <button
-                            onClick={() => handleView(s)}
-                            className="p-2 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
-                            title="Ver detalle"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleEdit(s)}
-                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
-                            title="Editar"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(s)}
-                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
-                            title="Eliminar"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+            {!cargandoPrimeraVez && filtrados.length === 0 && (
+              <div className="flex flex-col items-center gap-2.5 px-6 py-14 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
+                  {hayBusqueda ? (
+                    <Search className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <Building2 className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </div>
+                <p className="text-base font-semibold">{vacioTitulo}</p>
+                <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">{vacioTexto}</p>
+                {hayBusqueda && (
+                  <button
+                    type="button"
+                    onClick={() => setBusqueda("")}
+                    className={`mt-1.5 inline-flex h-9 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] ${ENFOQUE}`}
+                  >
+                    Limpiar búsqueda
+                  </button>
                 )}
-              </tbody>
-            </table>
+              </div>
+            )}
 
-
-          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              itemsPerPage={itemsPerPage}
-              onPageChange={setCurrentPage}
-              showInfo={true}
-            />
-          </div>
-        </div>
+            {/* Pie: rango y páginas */}
+            {!cargandoPrimeraVez && filtrados.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF1F4] bg-[#FAFBFC] px-5 py-3 text-[13px] tabular-nums text-[#566375]">
+                <span>
+                  Mostrando {inicio + 1}–{inicio + enPantalla.length} de {filtrados.length}{" "}
+                  {filtrados.length === 1 ? "servicio" : "servicios"}
+                </span>
+                {paginas > 1 && (
+                  <nav aria-label="Páginas" className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPagina(paginaActual - 1)}
+                      disabled={paginaActual <= 1}
+                      aria-label="Página anterior"
+                      className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45 ${ENFOQUE}`}
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <span className="min-w-[96px] text-center font-semibold text-[#334155]" aria-live="polite">
+                      Página {paginaActual} de {paginas}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPagina(paginaActual + 1)}
+                      disabled={paginaActual >= paginas}
+                      aria-label="Página siguiente"
+                      className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45 ${ENFOQUE}`}
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </nav>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
-      {/* ── Modales ──────────────────────────────────────────── */}
-      <UIModalAgregarServicio
-        isOpen={isAddModalOpen}
-        onClose={(refresh) => handleModalClose(refresh)}
-      />
+      {/* ── Modales ── */}
+      <UIModalAgregarServicio isOpen={isAddModalOpen} onClose={(refresh) => handleModalClose(refresh)} />
       <UIModalEditarServicio
         isOpen={isEditModalOpen}
         onClose={(refresh) => handleModalClose(refresh)}
@@ -464,15 +706,16 @@ export default function VistaServiciosPrincipal() {
         isOpen={isDeleteModalOpen}
         onClose={(refresh) => handleModalClose(refresh)}
         servicio={selectedService}
-      />
-      <UIModalAgregarArea
-        isOpen={isAreaModalOpen}
-        onClose={() => setIsAreaModalOpen(false)}
+        onDesactivar={(s) => {
+          setIsDeleteModalOpen(false);
+          cambiarEstado(s);
+        }}
       />
       <UIModalVerServicio
         isOpen={isViewModalOpen}
         onClose={() => setIsViewModalOpen(false)}
         servicio={selectedService}
+        onEdit={handleEdit}
       />
     </div>
   );

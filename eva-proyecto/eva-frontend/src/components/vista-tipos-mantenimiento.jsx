@@ -1,31 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import httpService from "../services/httpService";
 import { cachedGet, invalidateConfigCache } from "../services/configDataCache";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
-  Edit,
-  Trash2,
-  Plus,
-  Search,
-  Wrench,
-  Eye,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Loader2,
-  Settings2,
-} from "lucide-react";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,22 +21,214 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-// Importar componentes comunes
-import Pagination from "@/components/common/Pagination";
-import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
+import {
+  Plus,
+  Search,
+  Wrench,
+  Eye,
+  Pencil,
+  Trash2,
+  Ellipsis,
+  Hammer,
+  Zap,
+  BrickWall,
+  Cog,
+  Snowflake,
+  Factory,
+  Building2,
+  Archive,
+} from "lucide-react";
 import UIModalMantenimiento from "@/components/modals/ui-modal-mantenimiento";
 import { toast } from "sonner";
 
+// Compara sin tildes ni mayúsculas ("electrico" encuentra "ELÉCTRICO")
+const normalizar = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+// La API puede mandar booleanos o 1/0; sin dato se asume que aplica / está activa
+const verdadero = (valor) => (valor === undefined || valor === null ? true : Boolean(Number(valor)));
+
+// Color e ícono por categoría. Las categorías nuevas toman un tono de la paleta de respaldo.
+const TONOS = {
+  ebanisteria: { banda: "#FFF7ED", fondo: "#FFEDD5", color: "#C2410C", Icono: Hammer },
+  electrico: { banda: "#FFFBEB", fondo: "#FEF3C7", color: "#B45309", Icono: Zap },
+  locativo: { banda: "#ECFDF5", fondo: "#D1FAE5", color: "#047857", Icono: BrickWall },
+  mecanico: { banda: "#EEF2FF", fondo: "#E0E7FF", color: "#4338CA", Icono: Cog },
+  refrigeracion: { banda: "#F0F9FF", fondo: "#E0F2FE", color: "#0369A1", Icono: Snowflake },
+};
+const TONOS_RESPALDO = [
+  { banda: "#F5F3FF", fondo: "#EDE9FE", color: "#6D28D9" },
+  { banda: "#F0FDFA", fondo: "#CCFBF1", color: "#0F766E" },
+  { banda: "#FFF1F2", fondo: "#FFE4E6", color: "#BE123C" },
+  { banda: "#F8FAFC", fondo: "#E2E8F0", color: "#334155" },
+];
+const tonoDe = (categoria) =>
+  TONOS[normalizar(categoria.nombre).replace(/[^a-z]/g, "")] ?? {
+    ...TONOS_RESPALDO[(Number(categoria.id) || 0) % TONOS_RESPALDO.length],
+    Icono: Wrench,
+  };
+
+const FILTROS = [
+  { clave: "activas", etiqueta: "Activas" },
+  { clave: "retiradas", etiqueta: "Retiradas" },
+  { clave: "todas", etiqueta: "Todas" },
+];
+
+const SOMBRA_TARJETA = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
+
+function EstadoCategoria({ activa }) {
+  return activa ? (
+    <span className="inline-flex h-[26px] flex-none items-center gap-1.5 rounded-full bg-white px-2.5 text-[13px] font-semibold text-[#067647] shadow-[0_0_0_1px_rgba(6,118,71,0.14)]">
+      <span className="h-1.5 w-1.5 rounded-full bg-[#12B76A]" aria-hidden="true" />
+      Activa
+    </span>
+  ) : (
+    <span className="inline-flex h-[26px] flex-none items-center gap-1.5 rounded-full bg-[#F2F4F7] px-2.5 text-[13px] font-semibold text-[#475467]">
+      <span className="h-1.5 w-1.5 rounded-full bg-[#98A2B3]" aria-hidden="true" />
+      Retirada
+    </span>
+  );
+}
+
+function TarjetaCategoria({ categoria, onVer, onEditar, onEliminar }) {
+  const tono = tonoDe(categoria);
+  const { Icono } = tono;
+  const activa = verdadero(categoria.activo);
+  const industrial = verdadero(categoria.aplica_industrial);
+  const infraestructura = verdadero(categoria.aplica_infraestructura);
+
+  return (
+    <article className={`flex flex-col overflow-hidden rounded-[18px] border border-[#E6EAEF] bg-white ${SOMBRA_TARJETA}`}>
+      <div className="flex items-start justify-between gap-3 px-[18px] pb-4 pt-[18px]" style={{ background: tono.banda }}>
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl"
+            style={{ background: tono.fondo, color: tono.color }}
+          >
+            <Icono className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="break-words text-[17px] font-bold leading-tight tracking-[0.01em] text-[#0F172A]">
+              {categoria.nombre}
+            </h2>
+            <p className="text-[13px] tabular-nums text-[#566375]">{categoria.codigo}</p>
+          </div>
+        </div>
+        <EstadoCategoria activa={activa} />
+      </div>
+
+      <div className="flex flex-1 flex-col gap-3.5 px-[18px] py-4">
+        <div className="flex flex-wrap items-center gap-3.5 text-[13px] font-medium text-[#334155]">
+          {industrial && (
+            <span className="inline-flex items-center gap-1.5">
+              <Factory className="h-[15px] w-[15px] text-[#566375]" aria-hidden="true" />
+              Industrial
+            </span>
+          )}
+          {infraestructura && (
+            <span className="inline-flex items-center gap-1.5">
+              <Building2 className="h-[15px] w-[15px] text-[#566375]" aria-hidden="true" />
+              Infraestructura
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-[13px] font-semibold tabular-nums text-[#566375]">
+            {categoria.subs.length === 0
+              ? "Sin subcategorías"
+              : `${categoria.subs.length} ${categoria.subs.length === 1 ? "subcategoría" : "subcategorías"}`}
+          </span>
+          {categoria.subs.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5" aria-label={`Subcategorías de ${categoria.nombre}`}>
+              {categoria.subs.map((sub) => {
+                const subActiva = verdadero(sub.activo);
+                const estilo = sub.coincide
+                  ? "bg-[#DBEAFE] text-[#1E40AF]"
+                  : subActiva
+                    ? "bg-[#F1F5F9] text-[#334155]"
+                    : "bg-white text-[#566375] line-through decoration-[#98A2B3] shadow-[inset_0_0_0_1px_#E3E8EE]";
+                return (
+                  <li
+                    key={sub.id ?? sub.nombre}
+                    className={`inline-flex h-7 items-center whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-medium ${estilo}`}
+                    title={subActiva ? undefined : "Retirada: ya no se ofrece al crear tickets"}
+                  >
+                    {sub.nombre}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-[#EEF1F4] px-[18px] py-3">
+        <button
+          type="button"
+          onClick={() => onEditar(categoria)}
+          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#DCE2E9] bg-white px-3 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+        >
+          <Pencil className="h-[15px] w-[15px]" aria-hidden="true" />
+          Editar
+        </button>
+        {/* modal={false}: al abrir el diálogo de ver/eliminar desde el menú, Radix no deja la página sin clics */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Más acciones para ${categoria.nombre}`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+            >
+              <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[180px] rounded-xl">
+            <DropdownMenuItem onSelect={() => onVer(categoria)} className="gap-2 rounded-lg">
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              Ver detalle
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => onEliminar(categoria)}
+              className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Eliminar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </article>
+  );
+}
+
+function TarjetaEsqueleto() {
+  return (
+    <div className={`overflow-hidden rounded-[18px] border border-[#E6EAEF] bg-white ${SOMBRA_TARJETA}`} aria-hidden="true">
+      <div className="flex animate-pulse items-center gap-3 bg-[#F8FAFC] px-[18px] pb-4 pt-[18px]">
+        <div className="h-11 w-11 rounded-xl bg-[#E9EDF2]" />
+        <div className="flex flex-col gap-2">
+          <div className="h-4 w-32 rounded bg-[#E9EDF2]" />
+          <div className="h-3 w-16 rounded bg-[#EEF1F4]" />
+        </div>
+      </div>
+      <div className="flex animate-pulse flex-wrap gap-1.5 px-[18px] py-5">
+        {[72, 96, 64, 110, 80, 58].map((ancho, i) => (
+          <div key={i} className="h-7 rounded-lg bg-[#F1F5F9]" style={{ width: ancho }} />
+        ))}
+      </div>
+      <div className="h-[61px] border-t border-[#EEF1F4]" />
+    </div>
+  );
+}
 
 export default function VistaTiposMantenimiento() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
-
-  // Estados de ordenamiento
-  const [sortField, setSortField] = useState('nombre');
-  const [sortDirection, setSortDirection] = useState('asc');
+  const [filtro, setFiltro] = useState("activas");
 
   // Estados del Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -60,27 +237,33 @@ export default function VistaTiposMantenimiento() {
 
   // Estado para confirmar eliminación
   const [itemToDelete, setItemToDelete] = useState(null);
+  // Se cierra aparte para que el nombre no desaparezca del diálogo mientras se anima el cierre
+  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
+  const pedirEliminar = (item) => {
+    setItemToDelete(item);
+    setConfirmarAbierto(true);
+  };
 
   const [mantenimientosData, setMantenimientosData] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Cargar datos
+  // La búsqueda se hace en el navegador (también por subcategoría), así que se carga una sola vez
   useEffect(() => {
     fetchData();
-  }, [searchTerm]);
+  }, []);
 
   const fetchData = async () => {
     try {
       setLoading(true);
       // incluir_inactivas: las categorías retiradas siguen existiendo para el historial de
       // tickets y deben verse aquí, aunque ya no se ofrezcan al crear un ticket.
-      const res = await cachedGet("/v1/tipos-mantenimiento", { search: searchTerm, incluir_inactivas: 1 });
+      const res = await cachedGet("/v1/tipos-mantenimiento", { incluir_inactivas: 1 });
       if (res.success) {
         setMantenimientosData(res.data);
       }
     } catch (error) {
       console.error("Error al cargar datos:", error);
-      toast.error("Error al cargar los tipos de mantenimiento");
+      toast.error("No se pudieron cargar las categorías de mantenimiento");
     } finally {
       setLoading(false);
     }
@@ -120,9 +303,8 @@ export default function VistaTiposMantenimiento() {
     );
 
   const handleSave = async (newData) => {
+    const loadingToast = toast.loading(selectedItem ? "Guardando cambios…" : "Creando categoría…");
     try {
-      const loadingToast = toast.loading(selectedItem ? "Actualizando..." : "Guardando...");
-
       let response;
       if (selectedItem) {
         response = await httpService.put(`/v1/tipos-mantenimiento/${selectedItem.id}`, {
@@ -130,7 +312,7 @@ export default function VistaTiposMantenimiento() {
           activo: newData.activo,
           aplica_industrial: newData.aplicaIndustrial,
           aplica_infraestructura: newData.aplicaInfraestructura,
-          subcategories: subcategoriasParaBackend(newData.subcategories)
+          subcategories: subcategoriasParaBackend(newData.subcategories),
         });
       } else {
         response = await httpService.post("/v1/tipos-mantenimiento", {
@@ -139,351 +321,271 @@ export default function VistaTiposMantenimiento() {
           activo: newData.activo,
           aplica_industrial: newData.aplicaIndustrial,
           aplica_infraestructura: newData.aplicaInfraestructura,
-          subcategories: subcategoriasParaBackend(newData.subcategories)
+          subcategories: subcategoriasParaBackend(newData.subcategories),
         });
       }
 
       if (response.data.success) {
-        toast.success(selectedItem ? "Actualizado correctamente" : "Creado correctamente", { id: loadingToast });
-        invalidateConfigCache('/v1/tipos-mantenimiento');
+        toast.success(selectedItem ? "Cambios guardados" : "Categoría creada", { id: loadingToast });
+        invalidateConfigCache("/v1/tipos-mantenimiento");
         fetchData();
         setIsModalOpen(false);
+      } else {
+        toast.dismiss(loadingToast);
       }
     } catch (error) {
       console.error("Error al guardar:", error);
-      toast.error(error.response?.data?.message || "Error al guardar el registro");
+      toast.error(error.response?.data?.message || "No se pudo guardar la categoría", { id: loadingToast });
     }
-  };
-
-  const handleDeleteRequest = (item) => {
-    setItemToDelete(item);
   };
 
   const confirmDelete = async () => {
+    const categoria = itemToDelete;
+    const loadingToast = toast.loading("Procesando…");
     try {
-      const loadingToast = toast.loading("Eliminando...");
-      const response = await httpService.delete(`/v1/tipos-mantenimiento/${itemToDelete.id}`);
+      const response = await httpService.delete(`/v1/tipos-mantenimiento/${categoria.id}`);
       if (response.data.success) {
-        toast.success("Registro eliminado correctamente", { id: loadingToast });
-        setItemToDelete(null);
-        invalidateConfigCache('/v1/tipos-mantenimiento');
+        // Si algún ticket la usa, el backend la retira en vez de borrarla y lo explica en el mensaje
+        toast.success(response.data.message || "Categoría eliminada", { id: loadingToast });
+        invalidateConfigCache("/v1/tipos-mantenimiento");
         fetchData();
+      } else {
+        toast.dismiss(loadingToast);
       }
     } catch (error) {
       console.error("Error al eliminar:", error);
-      toast.error("Error al eliminar el registro");
-      setItemToDelete(null);
+      toast.error(error.response?.data?.message || "No se pudo eliminar la categoría", { id: loadingToast });
+    } finally {
+      setConfirmarAbierto(false);
     }
   };
 
-  // Función para manejar ordenamiento
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-  };
+  const consulta = normalizar(searchTerm.trim());
+  const hayBusqueda = consulta.length > 0;
+  const esActiva = (c) => verdadero(c.activo);
 
-  // Función para obtener icono de ordenamiento
-  const getSortIcon = (field) => {
-    if (sortField !== field) {
-      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
-    }
-    return sortDirection === 'asc'
-      ? <ArrowUp className="w-3.5 h-3.5 text-amber-500" />
-      : <ArrowDown className="w-3.5 h-3.5 text-amber-500" />;
-  };
+  const conteos = useMemo(
+    () => ({
+      activas: mantenimientosData.filter(esActiva).length,
+      retiradas: mantenimientosData.filter((c) => !esActiva(c)).length,
+      todas: mantenimientosData.length,
+    }),
+    [mantenimientosData]
+  );
 
-  // Aplicar búsqueda funcional
-  const filteredData = mantenimientosData.filter(item => {
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    return (
-      item.nombre?.toLowerCase().includes(search) ||
-      item.codigo?.toLowerCase().includes(search) ||
-      item.descripcion?.toLowerCase().includes(search)
-    );
-  });
+  const totalSubcategorias = useMemo(
+    () => mantenimientosData.reduce((total, c) => total + (c.subcategories?.length ?? 0), 0),
+    [mantenimientosData]
+  );
 
-  // Ordenamiento
-  const sortedData = [...filteredData].sort((a, b) => {
-    let aValue = a[sortField] || "";
-    let bValue = b[sortField] || "";
-    if (typeof aValue === 'string') aValue = aValue.toLowerCase();
-    if (typeof bValue === 'string') bValue = bValue.toLowerCase();
+  const categoriasVisibles = useMemo(
+    () =>
+      mantenimientosData
+        .filter((c) => (filtro === "todas" ? true : filtro === "activas" ? esActiva(c) : !esActiva(c)))
+        .map((c) => {
+          const subs = (c.subcategories ?? []).map((sub) => ({
+            ...sub,
+            coincide: hayBusqueda && normalizar(sub.nombre).includes(consulta),
+          }));
+          const coincideCategoria =
+            !hayBusqueda || normalizar(c.nombre).includes(consulta) || normalizar(c.codigo).includes(consulta);
+          return { ...c, subs, visible: coincideCategoria || subs.some((s) => s.coincide) };
+        })
+        .filter((c) => c.visible)
+        .sort((a, b) => String(a.nombre ?? "").localeCompare(String(b.nombre ?? ""), "es")),
+    [mantenimientosData, filtro, consulta, hayBusqueda]
+  );
 
-    if (aValue < bValue) return sortDirection === 'asc' ? -1 : 1;
-    if (aValue > bValue) return sortDirection === 'asc' ? 1 : -1;
-    return 0;
-  });
+  const cargandoPrimeraVez = loading && mantenimientosData.length === 0;
+  const sinResultados = !cargandoPrimeraVez && categoriasVisibles.length === 0;
 
-  const totalItems = filteredData.length;
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
-  const currentItems = sortedData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-
-  if (loading && mantenimientosData.length === 0) {
-    return <ConfigPageSkeleton columns={4} rows={6} accentColor="amber" />;
+  let VacioIcono = Wrench;
+  let vacioTitulo = "Aún no hay categorías";
+  let vacioTexto = "Crea la primera categoría para poder clasificar los tickets de mantenimiento.";
+  if (hayBusqueda) {
+    VacioIcono = Search;
+    vacioTitulo = `Sin resultados para “${searchTerm.trim()}”`;
+    vacioTexto = "Ninguna categoría ni subcategoría coincide. Revisa la ortografía o busca por el código (por ejemplo TM-2374).";
+  } else if (filtro === "retiradas") {
+    VacioIcono = Archive;
+    vacioTitulo = "No hay categorías retiradas";
+    vacioTexto =
+      "Cuando retiras una categoría deja de ofrecerse al crear tickets, pero sigue aquí para que el historial no pierda su clasificación.";
   }
 
   return (
-    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
-
-      {/* ── PAGE HEADER ── */}
-      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-white border border-slate-100 rounded-2xl  text-amber-600">
-            <Wrench className="w-8 h-8" />
+    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
+      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+        {/* ── Encabezado ── */}
+        <header className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
+            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+              <Wrench className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Categorías de mantenimiento</h1>
+              <p className="max-w-[64ch] text-[15px] leading-normal text-[#566375]">
+                Clasifican los tickets de mantenimiento industrial y de infraestructura. Cada tarjeta muestra la
+                categoría completa con sus subcategorías.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
-              Tipos de Mantenimiento
-            </h1>
-            <p className="text-slate-500 mt-2 max-w-lg text-sm">
-              Administración de categorías y subcategorías de mantenimiento del sistema EVA.
-            </p>
-          </div>
-        </div>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-[18px] text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.12),0_4px_12px_rgba(37,99,235,0.18)] transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+          >
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Nueva categoría
+          </button>
+        </header>
 
-        {/* Summary Stat Card */}
-        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
-          <div className="bg-amber-100 p-3 rounded-2xl">
-            <Settings2 className="h-8 w-8 text-amber-600" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Tipos</p>
-            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Barra de Controles y Búsqueda */}
-        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
-          <div className="relative flex-grow w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+        {/* ── Búsqueda y filtros ── */}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="relative block min-w-0 flex-[1_1_320px]">
+            <span className="sr-only">Buscar categoría o subcategoría</span>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
+              aria-hidden="true"
+            />
             <Input
-              placeholder="Buscar por nombre o código..."
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-amber-500 text-sm shadow-inner"
+              placeholder="Buscar categoría o subcategoría…"
+              className="h-11 rounded-xl border-[#DCE2E9] bg-white pl-[42px] pr-3.5 text-base text-[#0F172A] md:text-[15px] shadow-none placeholder:text-[#66727F] focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25"
             />
+          </label>
+
+          <div aria-label="Filtrar categorías" className="inline-flex flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1">
+            {FILTROS.map(({ clave, etiqueta }) => {
+              const activo = filtro === clave;
+              return (
+                <button
+                  key={clave}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setFiltro(clave)}
+                  className={`inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                    activo
+                      ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]"
+                      : "text-[#475467] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {etiqueta}
+                  <span className="text-xs font-semibold tabular-nums text-[#566375]">{conteos[clave]}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Items por página */}
-          <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
-            <span className="hidden sm:inline">Mostrar</span>
-            <Select
-              value={itemsPerPage.toString()}
-              onValueChange={(value) => {
-                setItemsPerPage(Number(value));
-                setCurrentPage(1);
-              }}
-            >
-              <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-xl">
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button
-            onClick={handleOpenAdd}
-            className="bg-amber-600 hover:bg-amber-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12  transition-all font-bold w-full lg:w-auto shrink-0"
-          >
-            <Plus className="w-5 h-5 font-bold" />
-            Agregar Tipo
-          </Button>
+          <span className="text-sm tabular-nums text-[#566375]">{totalSubcategorias} subcategorías en total</span>
         </div>
 
-        {/* Tabla de Resultados */}
-        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
-          {loading && currentItems.length > 0 && (
-            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
-              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
+        {/* ── Tarjetas ── */}
+        {sinResultados ? (
+          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
+              <VacioIcono className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
             </div>
-          )}
-            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && currentItems.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
-              <thead>
-                <tr className="bg-white border-b border-slate-100">
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 w-32">
-                    <button onClick={() => handleSort('codigo')} className="flex items-center gap-1.5 hover:text-amber-600 transition-colors">
-                      Código {getSortIcon('codigo')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
-                    <button onClick={() => handleSort('nombre')} className="flex items-center gap-1.5 hover:text-amber-600 transition-colors">
-                      Tipo de Mantenimiento {getSortIcon('nombre')}
-                    </button>
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 w-44">
-                    Aplica a
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 w-40">
-                    Subcategorías
-                  </th>
-                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right w-40">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <tr key={`skel-${i}`} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-5 w-16 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-40 bg-slate-100 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-28 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4"><div className="h-5 w-24 bg-slate-100 rounded-full" /></td>
-                      <td className="px-6 py-4 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
-                    </tr>
-                  ))
-                ) : currentItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="h-64 text-center">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <Wrench className="h-16 w-16 text-slate-100" />
-                        <span className="text-slate-400 font-medium italic">No se encontraron registros</span>
-                        {searchTerm && (
-                          <span className="text-xs text-slate-300">Intenta con otro término de búsqueda</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  currentItems.map((item) => (
-                    <tr key={item.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
-                      <td className="px-6 py-4">
-                        <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-mono font-bold rounded-lg border border-amber-100/50">
-                          {item.codigo}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-600 font-bold border border-amber-100/50 group-hover:scale-110 transition-transform">
-                            <Wrench className="w-4 h-4" />
-                          </div>
-                          <span className="font-bold text-slate-700 uppercase tracking-wide">{item.nombre}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex flex-wrap gap-1">
-                          {item.activo === false && (
-                            <Badge className="bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 px-2.5 py-1 rounded-lg font-medium">
-                              Retirada
-                            </Badge>
-                          )}
-                          {(item.aplica_industrial ?? true) && (
-                            <Badge className="bg-orange-50 text-orange-600 border border-orange-100 hover:bg-orange-100 px-2.5 py-1 rounded-lg font-medium">
-                              Industrial
-                            </Badge>
-                          )}
-                          {(item.aplica_infraestructura ?? true) && (
-                            <Badge className="bg-green-50 text-green-700 border border-green-100 hover:bg-green-100 px-2.5 py-1 rounded-lg font-medium">
-                              Infraestructura
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        {item.subcategories?.length > 0 ? (
-                          <Badge className="bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 gap-1 px-2.5 py-1 rounded-lg font-bold text-xs">
-                            {item.subcategories.length} subcategorías
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-slate-300 italic">Sin subcategorías</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2 transition-opacity">
-                          <button
-                            onClick={() => handleOpenView(item)}
-                            className="p-2 bg-slate-50 text-slate-500 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
-                            title="Ver detalles"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEdit(item)}
-                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
-                            title="Editar"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteRequest(item)}
-                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
-                            title="Eliminar"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-
-          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={totalItems}
-              itemsPerPage={itemsPerPage}
-              onPageChange={(page) => setCurrentPage(page)}
-              showInfo={true}
-            />
+            <p className="text-base font-semibold">{vacioTitulo}</p>
+            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">{vacioTexto}</p>
+            {hayBusqueda ? (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="mt-1.5 inline-flex h-9 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9]"
+              >
+                Limpiar búsqueda
+              </button>
+            ) : (
+              conteos.todas === 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenAdd}
+                  className="mt-1.5 inline-flex h-10 items-center gap-2 rounded-[10px] bg-[#2563EB] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1D4ED8]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Nueva categoría
+                </button>
+              )
+            )}
           </div>
-        </div>
+        ) : (
+          <div
+            className={`grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] items-start gap-5 transition-opacity duration-200 ${
+              loading && !cargandoPrimeraVez ? "opacity-60" : "opacity-100"
+            }`}
+            aria-busy={loading}
+          >
+            {cargandoPrimeraVez
+              ? [0, 1, 2].map((i) => <TarjetaEsqueleto key={i} />)
+              : categoriasVisibles.map((categoria) => (
+                  <TarjetaCategoria
+                    key={categoria.id}
+                    categoria={categoria}
+                    onVer={handleOpenView}
+                    onEditar={handleOpenEdit}
+                    onEliminar={pedirEliminar}
+                  />
+                ))}
+
+            {!cargandoPrimeraVez && !hayBusqueda && filtro !== "retiradas" && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex min-h-[240px] flex-col items-center justify-center gap-2.5 rounded-[18px] border-[1.5px] border-dashed border-[#CBD3DC] bg-transparent p-6 text-[#334155] transition-colors duration-150 hover:border-[#93B4FD] hover:bg-[#F5F8FF] hover:text-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+              >
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E3E8EE] bg-white">
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="text-[15px] font-semibold">Nueva categoría</span>
+                <span className="max-w-[28ch] text-center text-[13px] leading-snug text-[#566375]">
+                  Agrega una categoría con sus subcategorías en un solo paso
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* AlertDialog para confirmar eliminación */}
-      <AlertDialog
-        open={!!itemToDelete}
-        onOpenChange={() => setItemToDelete(null)}
-      >
-        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+      {/* Confirmación de eliminación */}
+      <AlertDialog open={confirmarAbierto} onOpenChange={setConfirmarAbierto}>
+        <AlertDialogContent className="rounded-[20px] border-none shadow-2xl">
           <AlertDialogHeader>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-3 bg-red-50 rounded-2xl text-red-600">
-                <Trash2 className="w-6 h-6" />
+            <div className="mb-1 flex items-center gap-3">
+              <div className="rounded-[14px] bg-[#FEF3F2] p-3 text-[#B42318]">
+                <Trash2 className="h-6 w-6" aria-hidden="true" />
               </div>
-              <AlertDialogTitle className="text-xl font-bold text-slate-900">¿Confirmar Eliminación?</AlertDialogTitle>
+              <AlertDialogTitle className="text-xl font-bold text-[#0F172A]">
+                ¿Eliminar {itemToDelete?.nombre}?
+              </AlertDialogTitle>
             </div>
-            <AlertDialogDescription className="text-slate-500 leading-relaxed">
-              Estás a punto de eliminar permanentemente el tipo de mantenimiento <span className="font-bold text-slate-800">{itemToDelete?.nombre}</span>.
-              Esta acción es irreversible.
+            <AlertDialogDescription className="leading-relaxed text-[#566375]">
+              Si ningún ticket la usa, se elimina de forma definitiva. Si algún ticket ya la tiene registrada, no se
+              borra: se retira para conservar el historial y deja de ofrecerse al crear tickets.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="gap-3 mt-4">
-            <AlertDialogCancel onClick={() => setItemToDelete(null)} className="h-12 rounded-xl text-slate-500 border-slate-200">
-              Conservar Registro
-            </AlertDialogCancel>
+          <AlertDialogFooter className="mt-2 gap-3">
+            <AlertDialogCancel className="h-11 rounded-xl border-[#DCE2E9] text-[#0F172A]">Cancelar</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmDelete}
-              className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+              className="h-11 rounded-xl bg-[#D92D20] font-semibold text-white hover:bg-[#B42318]"
             >
-              Sí, Eliminar Definitivamente
+              Eliminar categoría
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Modal CRUD */}
+      {/* Modal crear / editar / ver */}
       <UIModalMantenimiento
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         mode={modalMode}
         data={selectedItem}
         onSave={handleSave}
+        onEdit={handleOpenEdit}
       />
     </div>
   );

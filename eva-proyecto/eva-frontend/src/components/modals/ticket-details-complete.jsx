@@ -678,7 +678,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket, onRefresh,
                   DESCRIPCIÓN DEL PROBLEMA
                   {ticket.image && (
                     <a
-                      href={`${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.image.split('/').pop()}`}
+                      href={`${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.image.split('/').pop()}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="hover:opacity-80 flex items-center text-sm font-normal"
@@ -722,7 +722,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket, onRefresh,
                   DIAGNÓSTICO
                   {ticket.file_diagnostico && (
                     <a
-                      href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/correctivos_generales/${ticket.file_diagnostico.split('/').pop()}`}
+                      href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/correctivos_generales/${ticket.file_diagnostico.split('/').pop()}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="hover:opacity-80 flex items-center text-sm font-normal"
@@ -780,7 +780,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket, onRefresh,
                   TRABAJO REALIZADO
                   {ticket.file_cierre && (
                     <a
-                      href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/correctivos_generales/${ticket.file_cierre}`}
+                      href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/correctivos_generales/${ticket.file_cierre}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="hover:opacity-80 flex items-center text-sm font-normal"
@@ -914,7 +914,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket, onRefresh,
                         )}
                         {avance.file && (
                           <a
-                            href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/correctivos_generales/${avance.file}`}
+                            href={`${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/correctivos_generales/${avance.file}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="hover:opacity-80 flex items-center text-xs mt-1"

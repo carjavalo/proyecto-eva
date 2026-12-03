@@ -122,7 +122,7 @@ export default function AddDiagnosticoModal({ isOpen, onClose, ticketId }) {
         formDataToSend.append('file_diagnostico', formData.file_diagnostico);
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/tickets/${ticketId}/diagnostico`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/tickets/${ticketId}/diagnostico`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`

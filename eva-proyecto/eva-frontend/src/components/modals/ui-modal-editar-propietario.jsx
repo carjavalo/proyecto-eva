@@ -46,7 +46,7 @@ export default function UIModalEditarPropietario({
       }
 
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/propietarios/${propietario.id}`,
+        `${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/propietarios/${propietario.id}`,
         {
           method: 'POST',
           headers: {
