@@ -240,7 +240,7 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
                     />
                   </TableHead>
                   <TableHead className="font-medium">Nombre</TableHead>
-                  <TableHead className="font-medium">Marca</TableHead>
+                  <TableHead className="font-medium">Propietario</TableHead>
                   <TableHead className="font-medium">Modelo</TableHead>
                   <TableHead className="font-medium">Serie</TableHead>
                   <TableHead className="font-medium">Estado</TableHead>
@@ -271,7 +271,7 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
                       <TableCell className="font-medium text-sm">
                         {equipo.equipo?.name || equipo.name || equipo.nombre || 'Sin nombre'}
                       </TableCell>
-                      <TableCell className="text-sm">{equipo.equipo?.brand || equipo.brand || equipo.marca || 'N/A'}</TableCell>
+                      <TableCell className="text-sm">{(typeof equipo.propietario === 'object' ? equipo.propietario?.nombre : equipo.propietario) || 'N/A'}</TableCell>
                       <TableCell className="text-sm">{equipo.equipo?.model || equipo.model || equipo.modelo || 'N/A'}</TableCell>
                       <TableCell className="text-sm">{equipo.equipo?.series || equipo.serial_number || equipo.serie || 'N/A'}</TableCell>
                       <TableCell>
