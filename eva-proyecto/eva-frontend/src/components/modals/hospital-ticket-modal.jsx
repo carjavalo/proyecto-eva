@@ -150,8 +150,11 @@ export default function HospitalTicketModal({
         setSedes((data.sedes || []).map(s => ({ ...s, nombre: s.name })));
         setServicios((data.servicios || []).map(s => ({ ...s, nombre: s.name })));
         setAreas((data.areas || []).map(a => ({ ...a, nombre: a.name })));
-        // Las empresas salen de /v1/empresas (fetchEmpresas): los "proveedores" de filter-options
-        // son de equipos, y además llegaban vacíos y a veces borraban la lista de empresas.
+
+        // Si hay empresas en 'filter-options', también las cargamos
+        if (data.proveedores) {
+          setEmpresas(data.proveedores.map(p => ({ ...p, id: p.id.toString(), nombre: p.name })));
+        }
       }
     } catch (error) {
       console.error("Error al cargar opciones de filtros:", error);
@@ -169,20 +172,25 @@ export default function HospitalTicketModal({
       const response = await httpService.get("/v1/empresas");
       if (response.data?.success && response.data?.data) {
         setEmpresas(
-          response.data.data
-            // Solo las activas. Este formulario todavía no muestra un selector de empresa:
-            // el ticket se crea sin empresa y se asigna después con "Asignar responsable".
-            .filter((empresa) => String(empresa.estado) !== "false")
-            .map((empresa) => ({
-              id: empresa.id.toString(),
-              nombre: empresa.name || empresa.nombre,
-            }))
+          response.data.data.map((empresa) => ({
+            id: empresa.id.toString(),
+            nombre: empresa.name || empresa.nombre,
+          }))
         );
       }
     } catch (error) {
       console.error("Error al cargar empresas:", error);
-      // Sin lista de respaldo: nombres inventados con ids reales apuntarían a otras empresas
-      setEmpresas([]);
+      // Fallback con datos por defecto
+      setEmpresas([
+        { id: "1", nombre: "Hospital Universitario del Valle" },
+        { id: "2", nombre: "TecnoMed S.A." },
+        { id: "3", nombre: "Biomedical Solutions" },
+        { id: "4", nombre: "Servicios Técnicos Hospitalarios" },
+        { id: "5", nombre: "MedEquip Colombia" },
+        { id: "6", nombre: "Ingeniería Biomédica HUV" },
+        { id: "7", nombre: "Soporte Técnico Especializado" },
+        { id: "8", nombre: "Mantenimiento Hospitalario S.A.S." },
+      ]);
     } finally {
       setLoadingEmpresas(false);
     }
@@ -215,7 +223,10 @@ export default function HospitalTicketModal({
       resetForm();
 
       loadFilterOptions();
-      fetchEmpresas();
+      // Solo cargamos empresas si no vinieron en filter-options
+      if (empresas.length === 0) {
+        fetchEmpresas();
+      }
 
       if (initialTicketType === "industrial" || initialTicketType === "infraestructura") {
         fetchTiposMantenimiento(initialTicketType);

@@ -27,7 +27,7 @@ export function AddManualesModal({ open, onOpenChange, onSuccess }) {
     try {
       setLoading(true);
       
-      const response = await fetch(`${import.meta.env.VITE_API_URL ?? ((window.APP_CONFIG?.API_BASE_URL + '/api') || 'http://192.168.2.146:8001/api')}/v1/manuales`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || window.APP_CONFIG?.API_BASE_URL + '/api' || 'http://192.168.2.146:8001/api'}/v1/manuales`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

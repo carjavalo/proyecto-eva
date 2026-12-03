@@ -100,7 +100,7 @@ export function CleanNamesModal({ open, onOpenChange }) {
 
       // Construir URL con parámetros
       const url = new URL(
-        `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/debugging/name-analysis`
+        `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/debugging/name-analysis`
       );
       Object.keys(params).forEach((key) => {
         if (params[key] !== undefined && params[key] !== null) {
@@ -240,7 +240,7 @@ export function CleanNamesModal({ open, onOpenChange }) {
       setLoading(true);
 
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/debugging/preview-changes`,
+        `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/debugging/preview-changes`,
         {
           method: "POST",
           headers: {
@@ -307,7 +307,7 @@ export function CleanNamesModal({ open, onOpenChange }) {
       setApplying(true);
 
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/debugging/apply-cleaning`,
+        `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/debugging/apply-cleaning`,
         {
           method: "POST",
           headers: {

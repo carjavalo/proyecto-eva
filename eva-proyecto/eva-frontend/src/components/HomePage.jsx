@@ -25,12 +25,12 @@ import { useAuth as usePermissions } from "../hooks/useAuth.jsx";
 import HospitalTicketModal from "@/components/modals/hospital-ticket-modal";
 
 const AVATARS_IMG = "/images/loadingavatars.png";
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8001/api";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8001/api";
 
-// Tipografía única de la app: Figtree (se carga en index.html).
-// Si Google Fonts no carga, cae a la fuente del sistema.
-const FONT_UI = '"Figtree", system-ui, "Segoe UI", Roboto, sans-serif';
-const FONT_DISPLAY = FONT_UI;
+// Tipografías del inicio (se cargan en index.html). Solo se usan en esta vista;
+// si Google Fonts no carga, caen a la fuente del sistema.
+const FONT_UI = '"Public Sans", system-ui, "Segoe UI", Roboto, sans-serif';
+const FONT_DISPLAY = '"Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif';
 
 const fmt = new Intl.NumberFormat("es-CO");
 const sinAcentos = (s) =>

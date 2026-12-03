@@ -187,7 +187,7 @@ export default function EnviarCierreModal({ isOpen, onClose, ticketId, ticketCod
         }
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/tickets/${ticketId}/enviar-cierre`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/tickets/${ticketId}/enviar-cierre`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`

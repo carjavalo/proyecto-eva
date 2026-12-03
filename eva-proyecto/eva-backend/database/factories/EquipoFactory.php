@@ -120,9 +120,8 @@ class EquipoFactory extends Factory
 
     /**
      * Indicate that the equipment is new.
-     * (Se llamaba new(), pero choca con el Factory::new() estático de Laravel y tumbaba los tests.)
      */
-    public function nuevo(): static
+    public function new(): static
     {
         return $this->state(fn (array $attributes) => [
             'fecha_fabricacion' => $this->faker->dateTimeBetween('-1 year', 'now'),

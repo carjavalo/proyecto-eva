@@ -24,7 +24,7 @@ export default function UIModalExaminarPropietario({ isOpen, onClose, propietari
             <div className="w-32 h-24 bg-white rounded-lg flex items-center justify-center border-2 border-gray-200 shadow-sm">
               {propietario.logo ? (
                 <img
-                  src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
+                  src={propietario.logo_url || `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001'}/storage/equipos/images/${propietario.logo}`}
                   alt={`Logo de ${propietario.nombre}`}
                   className="max-w-full max-h-full object-contain"
                   onError={(e) => {

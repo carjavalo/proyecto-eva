@@ -1,122 +1,100 @@
 "use client";
 
-import { Building2, Pencil } from "lucide-react";
-import { ModalEva, Dato, BOTON_PRIMARIO, BOTON_SECUNDARIO } from "./eva-modal";
-import {
-  formatoSede,
-  formatoPiso,
-  formatoZona,
-  nombreGrupo,
-  nivelDe,
-  estiloNivel,
-  esActivo,
-} from "@/utils/servicios";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Eye, MapPin, Building, Users, Settings } from "lucide-react";
 
-const enteros = new Intl.NumberFormat("es-CO");
-
-function Vacio({ children = "No registra" }) {
-  return <span className="text-[#66727F]">{children}</span>;
-}
-
-export default function UIModalVerServicio({ isOpen, onClose, servicio, onEdit }) {
+export default function UIModalVerServicio({ isOpen, onClose, servicio }) {
   if (!servicio) return null;
 
-  const nivel = nivelDe(servicio);
-  const estilo = estiloNivel(nivel);
-  const activo = esActivo(servicio);
-  const grupo = nombreGrupo(servicio.grupo_habilitacion);
-  const { zona, responsable } = formatoZona(servicio.zona_nombre);
-  const equipos = Number(servicio.total_equipos) || 0;
-  const usuarios = Number(servicio.total_usuarios) || 0;
-
   return (
-    <ModalEva
-      abierto={isOpen}
-      onCerrar={onClose}
-      Icono={Building2}
-      ancho="sm:max-w-[620px]"
-      titulo={servicio.name || "Servicio"}
-      descripcion={
-        <span className="inline-flex flex-wrap items-center gap-2">
-          <span className="tabular-nums">{servicio.code ? `Código ${servicio.code}` : "Sin código"}</span>
-          <span
-            className={`inline-flex h-[22px] items-center rounded-full px-2 text-xs font-semibold ${
-              activo ? "bg-[#ECFDF3] text-[#067647]" : "bg-[#F2F4F7] text-[#475467]"
-            }`}
-          >
-            {activo ? "Activo" : "Inactivo"}
-          </span>
-        </span>
-      }
-      onSubmit={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      pie={
-        <>
-          <button type="button" onClick={onClose} className={BOTON_SECUNDARIO}>
-            Cerrar
-          </button>
-          {onEdit && (
-            <button type="button" onClick={() => onEdit(servicio)} className={BOTON_PRIMARIO}>
-              <Pencil className="h-4 w-4" aria-hidden="true" />
-              Editar
-            </button>
-          )}
-        </>
-      }
-    >
-      {/* La criticidad va primero: decide el plazo de los tickets del servicio */}
-      <div className="flex flex-col gap-2 rounded-2xl bg-[#F8FAFC] p-4">
-        <span className="flex flex-wrap items-center gap-2 text-sm text-[#334155]">
-          <span
-            className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold"
-            style={{ background: estilo.fondo, color: estilo.color }}
-          >
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: estilo.punto }} aria-hidden="true" />
-            Criticidad {estilo.nombre.toLowerCase()}
-          </span>
-          Primera respuesta en menos de {estilo.plazo}.
-        </span>
-        <span className={`text-[13px] ${grupo ? "text-[#566375]" : "text-[#B54708]"}`}>
-          {grupo ? `Grupo de habilitación: ${grupo}` : "Sin grupo de habilitación: edítalo para asignarle uno."}
-        </span>
-      </div>
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="max-w-4xl w-[95vw] max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Eye className="w-5 h-5 text-blue-600" />
+            Detalles del Servicio
+          </DialogTitle>
+        </DialogHeader>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
-        <Dato etiqueta="Sede">{formatoSede(servicio.sede_nombre) ?? <Vacio />}</Dato>
-        <Dato etiqueta="Piso">{formatoPiso(servicio.piso_nombre) ?? <Vacio />}</Dato>
-        <Dato etiqueta="Zona">
-          {zona ? (
-            <>
-              {zona}
-              {responsable && <span className="block text-[13px] text-[#566375]">{responsable}</span>}
-            </>
-          ) : (
-            <Vacio />
-          )}
-        </Dato>
-        <Dato etiqueta="Centro de costo" className="col-span-2 sm:col-span-3">
-          {servicio.centro_nombre || <Vacio />}
-        </Dato>
-      </div>
+        <div className="space-y-6 p-4">
+          <div className="bg-gradient-to-r from-blue-50 to-blue-100 p-4 rounded-lg border">
+            <h3 className="text-lg font-semibold text-blue-800 mb-2">{servicio.nombre}</h3>
+            <p className="text-sm text-blue-600">Servicio del Hospital Universitario del Valle</p>
+          </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-[#E6EAEF] px-4 py-3">
-          <p className="text-2xl font-bold leading-none tabular-nums">{enteros.format(equipos)}</p>
-          <p className="mt-1.5 text-[13px] text-[#566375]">{equipos === 1 ? "equipo registrado" : "equipos registrados"}</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <MapPin className="w-4 h-4 text-green-600" />
+                <span className="text-sm font-medium text-gray-700">Zona</span>
+              </div>
+              <Badge variant="outline" className="bg-green-50 text-green-700">
+                {servicio.zona || 'No asignada'}
+              </Badge>
+            </div>
+
+            <div className="bg-white border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <Building className="w-4 h-4 text-blue-600" />
+                <span className="text-sm font-medium text-gray-700">Piso</span>
+              </div>
+              <Badge variant="outline" className="bg-blue-50 text-blue-700">
+                {servicio.piso || 'No asignado'}
+              </Badge>
+            </div>
+
+            <div className="bg-white border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <Building className="w-4 h-4 text-purple-600" />
+                <span className="text-sm font-medium text-gray-700">Sede</span>
+              </div>
+              <Badge variant="outline" className="bg-purple-50 text-purple-700">
+                {servicio.sede}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="bg-white border rounded-lg p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Settings className="w-4 h-4 text-gray-600" />
+              <span className="text-sm font-medium text-gray-700">Centro de Costo</span>
+            </div>
+            <p className="text-sm text-gray-800 font-medium">{servicio.centroCosto}</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-3">
+                <Settings className="w-4 h-4 text-orange-600" />
+                <span className="text-sm font-medium text-gray-700">Equipos Asociados</span>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold text-orange-600">{servicio.equiposAsociados}</div>
+                <div className="text-xs text-gray-500">equipos registrados</div>
+              </div>
+            </div>
+
+            <div className="bg-white border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-3">
+                <Users className="w-4 h-4 text-teal-600" />
+                <span className="text-sm font-medium text-gray-700">Áreas Asociadas</span>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold text-teal-600">{servicio.areasAsociadas}</div>
+                <div className="text-xs text-gray-500">áreas vinculadas</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-6 border-t">
+            <Button onClick={onClose} className="bg-gray-600 hover:bg-gray-700">
+              Cerrar
+            </Button>
+          </div>
         </div>
-        <div className="rounded-2xl border border-[#E6EAEF] px-4 py-3">
-          <p className="text-2xl font-bold leading-none tabular-nums">{enteros.format(usuarios)}</p>
-          <p className="mt-1.5 text-[13px] text-[#566375]">{usuarios === 1 ? "usuario vinculado" : "usuarios vinculados"}</p>
-        </div>
-      </div>
-
-      {servicio.description && (
-        <Dato etiqueta="Descripción">
-          <p className="whitespace-pre-line leading-relaxed text-[#334155]">{servicio.description}</p>
-        </Dato>
-      )}
-    </ModalEva>
+      </DialogContent>
+    </Dialog>
   );
 }

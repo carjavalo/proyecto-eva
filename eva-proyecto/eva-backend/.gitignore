@@ -31,8 +31,6 @@ Thumbs.db
 *.bak
 *.tmp
 *.sql
-# Excepción: el esquema base lo usan las migraciones y tiene que viajar con el código
-!database/schema/*.sql
 /laravel-api/
 /api/
 *_BACKUP_*

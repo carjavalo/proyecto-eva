@@ -265,7 +265,7 @@ function IndustrialDevices() {
       const calibration = records.find(r => r.file);
       if (calibration && calibration.file) {
         const fileName = calibration.file.replace(/^calibraciones\//, "");
-        const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/calibraciones/${fileName}`;
+        const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/calibraciones/${fileName}`;
         window.open(fileUrl, "_blank");
       } else {
         toast.warning("No se encontraron registros de calibración con archivo para este equipo");
@@ -285,20 +285,20 @@ function IndustrialDevices() {
         response = await httpService.get(`/v1/equipos/${equipmentId}/correctivos`);
       } else {
         const fetchResponse = await fetch(
-          `${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/correctivos`,
+          `${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/v1/equipos/${equipmentId}/correctivos`,
           { headers: { Accept: "application/json", "Content-Type": "application/json" } }
         );
         if (!fetchResponse.ok) throw new Error(`Error ${fetchResponse.status}: ${fetchResponse.statusText}`);
         const publicData = await fetchResponse.json();
         if (publicData && publicData.length > 0 && publicData[0].file) {
-          window.open(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/storage/${publicData[0].file}`, "_blank");
+          window.open(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/storage/${publicData[0].file}`, "_blank");
           return;
         }
         throw new Error('No se encontraron registros de correctivo');
       }
       const data = response.data;
       if (data && data.length > 0 && data[0].file) {
-        window.open(`${import.meta.env.VITE_API_URL ?? "http://192.168.2.146:8001/api"}/storage/${data[0].file}`, "_blank");
+        window.open(`${import.meta.env.VITE_API_URL || "http://192.168.2.146:8001/api"}/storage/${data[0].file}`, "_blank");
       } else {
         toast.warning("No hay documento de correctivo disponible para este equipo");
       }
@@ -368,7 +368,7 @@ function IndustrialDevices() {
     if (archivoDeLaTabla && archivoDeLaTabla.trim() !== "") {
       const fileName = archivoDeLaTabla.replace(/^mantenimientos\//, "");
       window.open(
-        `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/mantenimientos/${fileName}`,
+        `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/mantenimientos/${fileName}`,
         "_blank"
       );
       return;
@@ -379,7 +379,7 @@ function IndustrialDevices() {
       // Sin archivo en el último mantenimiento: se busca el anterior que sí tenga documento
       // Usar endpoint de mantenimientos ejecutados (no planes)
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL ?? "http://localhost:8001/api"}/v1/mantenimientos-ejecutados?equipo_id=${equipmentId}&per_page=100`,
+        `${import.meta.env.VITE_API_URL || "http://localhost:8001/api"}/v1/mantenimientos-ejecutados?equipo_id=${equipmentId}&per_page=100`,
         {
           headers: {
             'Accept': 'application/json',
@@ -434,7 +434,7 @@ function IndustrialDevices() {
           // Limpiar nombre del archivo de prefijos redundantes
           const fileName = conArchivo.file.replace(/^mantenimientos\//, "");
 
-          const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
+          const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8001"}/storage/mantenimientos/${fileName}`;
           window.open(fileUrl, "_blank");
           return;
         }
@@ -673,7 +673,7 @@ function IndustrialDevices() {
                                   onClick={() => {
                                     const registro = equipment.registros_invima[0];
                                     if (registro.archivo_registro_sanitario) {
-                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/registros_sanitarios/${registro.archivo_registro_sanitario}`;
+                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/registros_sanitarios/${registro.archivo_registro_sanitario}`;
                                       window.open(fileUrl, "_blank");
                                     }
                                   }}
@@ -712,7 +712,7 @@ function IndustrialDevices() {
                                 <button
                                   onClick={() => {
                                     if (equipment.guia_rapida.file) {
-                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/guias/${equipment.guia_rapida.file}`;
+                                      const fileUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/guias/${equipment.guia_rapida.file}`;
                                       window.open(fileUrl, "_blank");
                                     }
                                   }}
@@ -1205,7 +1205,7 @@ function IndustrialDevices() {
                               </span>
                               {equipment.orden_compra ? (
                                 <a
-                                  href={`${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.2.146:8001"}/storage/ordenes_compra/${equipment.orden_compra_file}`}
+                                  href={`${import.meta.env.VITE_API_BASE_URL || "http://192.168.2.146:8001"}/storage/ordenes_compra/${equipment.orden_compra_file}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-[#1d293d] hover:text-[#2a3b52] underline text-[8px] xs:text-[9px] sm:text-xs"

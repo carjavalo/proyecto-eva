@@ -53,7 +53,7 @@ export default function EquipmentSearchModal({
 
   const fetchFilterData = async () => {
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/filter-options`);
+      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/filter-options`);
       if (response.ok) {
         const result = await response.json();
         if (result.success && result.data) {
@@ -75,11 +75,11 @@ export default function EquipmentSearchModal({
       // Usar el endpoint correcto según el tipo de ticket
       let url = '';
       if (ticketType === 'biomedico') {
-        url = `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/medical-devices-complete?per_page=${itemsPerPage}&page=${currentPage}`;
+        url = `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/medical-devices-complete?per_page=${itemsPerPage}&page=${currentPage}`;
       } else if (ticketType === 'industrial' || ticketType === 'infraestructura') {
-        url = `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos/industrial-devices-complete?per_page=${itemsPerPage}&page=${currentPage}`;
+        url = `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos/industrial-devices-complete?per_page=${itemsPerPage}&page=${currentPage}`;
       } else {
-        url = `${import.meta.env.VITE_API_URL ?? "http://192.168.56.1:8001/api"}/v1/equipos?per_page=${itemsPerPage}&page=${currentPage}`;
+        url = `${import.meta.env.VITE_API_URL || "http://192.168.56.1:8001/api"}/v1/equipos?per_page=${itemsPerPage}&page=${currentPage}`;
       }
       
       // Agregar filtros de búsqueda

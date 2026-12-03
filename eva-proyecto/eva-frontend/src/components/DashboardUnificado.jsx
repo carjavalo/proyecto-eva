@@ -19,13 +19,12 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RoundedPieChart } from "./ui/rounded-pie-chart";
 import httpService from "@/services/httpService";
-import PanelCriticidad from "./dashboard/PanelCriticidad";
 import { ExportTicketsModal } from "@/components/modals/export-tickets-modal";
 
-// Tipografía única de la app: Figtree (index.html + index.css). Se deja explícita aquí
-// porque estas vistas fijan la fuente con style en su contenedor.
-const FONT_UI = '"Figtree", system-ui, "Segoe UI", Roboto, sans-serif';
-const FONT_DISPLAY = FONT_UI;
+// Tipografías del nuevo inicio (ver HomePage). Login.css fija una fuente global en
+// `body` sin capa, por eso se aplican con style en el contenedor de la página.
+const FONT_UI = '"Public Sans", system-ui, "Segoe UI", Roboto, sans-serif';
+const FONT_DISPLAY = '"Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif';
 
 const fmt = new Intl.NumberFormat("es-CO");
 const fmt1 = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -1397,7 +1396,6 @@ export default function DashboardUnificado() {
       return (
         <>
           {sinDatos || renderResumen()}
-          <PanelCriticidad consulta={consulta} />
           {renderExportar()}
         </>
       );

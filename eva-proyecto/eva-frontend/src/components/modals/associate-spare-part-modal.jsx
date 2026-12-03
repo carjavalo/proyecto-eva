@@ -48,7 +48,7 @@ export default function AssociateSparePart({ isOpen, onClose, ticketId, hasSpare
     try {
       if (mode === 'remove') {
         // Quitar repuesto - cambiar condición a 'NO'
-        const response = await fetch(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/tickets/${ticketId}/quitar-repuesto`, {
+        const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/tickets/${ticketId}/quitar-repuesto`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -65,7 +65,7 @@ export default function AssociateSparePart({ isOpen, onClose, ticketId, hasSpare
         toast.success("✅ Repuesto marcado como instalado exitosamente");
       } else {
         // Asociar repuesto nuevo
-        const response = await fetch(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/tickets/${ticketId}/repuesto-pendiente`, {
+        const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/tickets/${ticketId}/repuesto-pendiente`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

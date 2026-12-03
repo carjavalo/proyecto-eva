@@ -20,7 +20,7 @@ export default function ConfirmarCuenta() {
   const verifyEmail = async () => {
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL ?? 'http://192.168.56.1:8001/api'}/v1/verify-email/${token}`,
+        `${import.meta.env.VITE_API_URL || 'http://192.168.56.1:8001/api'}/v1/verify-email/${token}`,
         {
           method: 'GET',
           headers: {

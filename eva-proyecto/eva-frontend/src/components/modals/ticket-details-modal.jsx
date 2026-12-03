@@ -168,7 +168,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket }) {
               <div className="flex items-center gap-3">
                 {ticket.image && (
                   <a 
-                    href={`${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.image.split('/').pop()}`}
+                    href={`${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.image.split('/').pop()}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1.5 text-xs font-bold text-orange-800 hover:text-orange-900 transition-colors"
@@ -179,7 +179,7 @@ export default function TicketDetailsModal({ isOpen, onClose, ticket }) {
                 )}
                 {ticket.file_diagnostico && (
                   <a 
-                    href={`${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.file_diagnostico.split('/').pop()}`}
+                    href={`${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/correctivos_generales/${ticket.file_diagnostico.split('/').pop()}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:text-blue-800 transition-colors"

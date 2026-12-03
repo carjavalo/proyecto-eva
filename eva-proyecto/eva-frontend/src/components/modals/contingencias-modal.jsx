@@ -457,7 +457,7 @@ export function ContingenciasModal({ open, onOpenChange, equipmentId, equipmentN
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => window.open(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/storage/contingencias/${contingencia.file}`, '_blank')}
+                        onClick={() => window.open(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/storage/contingencias/${contingencia.file}`, '_blank')}
                         className="text-slate-600 hover:bg-slate-100 transition-colors duration-200"
                       >
                         <FileText className="w-4 h-4 mr-2" />

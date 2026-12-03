@@ -9,7 +9,7 @@
  * - Proxy para desarrollo
  */
 
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -22,24 +22,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const isDev = mode === "development";
-
-  // Vite no carga .env en process.env para este archivo: hay que leerlo con loadEnv.
-  // Backend de EVA en 8002 (el 8000 es de otro proceso del equipo).
-  const env = loadEnv(mode, process.cwd(), "");
-  const backendUrl = process.env.BACKEND_URL || env.BACKEND_URL || "http://127.0.0.1:8002";
-
-  // changeOrigin: false conserva el Host del navegador (localhost:5173 o IP:5173),
-  // así las URLs que arma Laravel (paginación, archivos) vuelven por este mismo proxy.
-  const backendProxy = {
-    target: backendUrl,
-    changeOrigin: false,
-    secure: false,
-    configure: (proxy) => {
-      proxy.on("error", (err) => {
-        console.log("Proxy error:", err.message);
-      });
-    },
-  };
 
   return {
     plugins: [
@@ -56,9 +38,21 @@ export default defineConfig(({ mode }) => {
       host: true,
       cors: true,
       proxy: {
-        "/api": backendProxy,
-        "/sanctum": backendProxy,
-        "/storage": backendProxy,
+        "/api": {
+          target: process.env.BACKEND_URL || "http://localhost:8000",
+          changeOrigin: true,
+          secure: false,
+          configure: (proxy) => {
+            proxy.on("error", (err) => {
+              console.log("Proxy error:", err);
+            });
+          },
+        },
+        "/sanctum": {
+          target: process.env.BACKEND_URL || "http://localhost:8000",
+          changeOrigin: true,
+          secure: false,
+        },
       },
     },
 

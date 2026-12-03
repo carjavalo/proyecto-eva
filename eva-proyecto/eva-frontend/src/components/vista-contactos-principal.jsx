@@ -1,642 +1,550 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
+import httpService from "../services/httpService";
 import { toast } from "sonner";
-import { Plus, Search, Pencil, Trash2, Contact, Ellipsis, ArrowDown, RotateCw, Copy, ChevronLeft, ChevronRight } from "lucide-react";
+import Pagination from "@/components/common/Pagination";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Users,
+  Mail,
+  Phone,
+  Tag,
+  Loader2,
+  Package,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { cachedGet, invalidateConfigCache } from "@/services/configDataCache";
-import UIModalContacto from "@/components/modals/ui-modal-contacto";
-import UIModalEliminarContacto from "@/components/modals/ui-modal-eliminar-contacto";
-import { ENFOQUE } from "@/components/modals/eva-modal";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
-  TIPOS_CONTACTO,
-  estiloTipo,
-  normalizar,
-  correoValido,
-  telefonoParaLlamar,
-  mapaParecidos,
-  textoParecidos,
-} from "@/utils/contactos";
-import { cn } from "@/lib/utils";
-
-/**
- * Directorio de contactos (propuesta C1): tabla con filtro por tipo, "Por revisar"
- * (correos mal escritos y nombres que podrían ser la misma empresa) y número de equipos.
- */
-
-const FILAS_POR_PAGINA = 25;
-// En pantallas de menos de 1280 px la tabla no cabe junto al menú lateral: se muestra como lista
-const COLUMNAS = "grid-cols-[minmax(220px,1.4fr)_minmax(190px,1.2fr)_160px_76px_140px]";
-const SOMBRA_TARJETA = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
-const enteros = new Intl.NumberFormat("es-CO");
-
-const copiar = async (texto, que) => {
-  try {
-    await navigator.clipboard.writeText(texto);
-    toast.success(`${que} copiado`);
-  } catch {
-    toast.error(`No se pudo copiar el ${que.toLowerCase()}`);
-  }
-};
-
-function TipoPill({ tipo }) {
-  const estilo = estiloTipo(tipo);
-  return (
-    <span
-      className="inline-flex h-[22px] flex-none items-center rounded-full px-2 text-xs font-semibold"
-      style={{ background: estilo.fondo, color: estilo.color }}
-    >
-      {estilo.etiqueta}
-    </span>
-  );
-}
-
-function Correo({ correo }) {
-  if (!correo) return <span className="text-sm text-[#66727F]">Sin correo</span>;
-  if (!correoValido(correo)) {
-    return (
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="break-all text-sm text-[#475467]">{correo}</span>
-        <span className="text-xs text-[#B54708]">Correo no válido</span>
-      </span>
-    );
-  }
-  return (
-    <a
-      href={`mailto:${correo}`}
-      className={cn("break-all rounded text-sm text-[#1D4ED8] underline-offset-[3px] hover:underline", ENFOQUE)}
-    >
-      {correo}
-    </a>
-  );
-}
-
-function Telefono({ telefono }) {
-  if (!telefono) return <span className="text-sm text-[#66727F]">Sin teléfono</span>;
-  return (
-    <a
-      href={`tel:${telefonoParaLlamar(telefono)}`}
-      className={cn("break-words rounded text-sm tabular-nums text-[#0F172A] underline-offset-[3px] hover:underline", ENFOQUE)}
-    >
-      {telefono}
-    </a>
-  );
-}
-
-function BotonEditar({ contacto, onEditar }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onEditar(contacto)}
-      aria-label={`Editar ${contacto.name}`}
-      className={cn(
-        "inline-flex h-[34px] items-center gap-1.5 rounded-[10px] border border-[#DCE2E9] bg-white px-3 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9]",
-        ENFOQUE
-      )}
-    >
-      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-      Editar
-    </button>
-  );
-}
-
-function MenuAcciones({ contacto, onEliminar }) {
-  const correoUtil = contacto.email && correoValido(contacto.email);
-  return (
-    // modal={false}: al abrir un diálogo desde el menú, Radix no deja la página sin clics
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Más acciones para ${contacto.name}`}
-          className={cn(
-            "inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A]",
-            ENFOQUE
-          )}
-        >
-          <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[190px] rounded-xl">
-        <DropdownMenuItem disabled={!correoUtil} onSelect={() => copiar(contacto.email, "Correo")} className="gap-2 rounded-lg">
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          Copiar correo
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={!contacto.telefono}
-          onSelect={() => copiar(contacto.telefono, "Teléfono")}
-          className="gap-2 rounded-lg"
-        >
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          Copiar teléfono
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => onEliminar(contacto)}
-          className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
-        >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-          Eliminar
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export default function ContactsView() {
-  const [contactos, setContactos] = useState([]);
-  const [tipos, setTipos] = useState([]);
-  const [cargando, setCargando] = useState(true);
-  const [fallo, setFallo] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState(null);
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    telefono: "",
+    tcontacto_id: null,
+  });
+  const [contactToDelete, setContactToDelete] = useState(null);
+  const [contactsData, setContactsData] = useState([]);
+  const [tiposContacto, setTiposContacto] = useState([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sortField, setSortField] = useState('name');
+  const [sortDirection, setSortDirection] = useState('asc');
+  
+  // Paginación
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
 
-  const [busqueda, setBusqueda] = useState("");
-  const [tipo, setTipo] = useState("todos");
-  const [revisar, setRevisar] = useState(false);
-  const [orden, setOrden] = useState({ campo: "name", dir: "asc" });
-  const [pagina, setPagina] = useState(1);
+  // Cargar datos al montar el componente y cuando cambie el ordenamiento
+  useEffect(() => {
+    fetchContactos(searchTerm, currentPage);
+    fetchTiposContacto();
+  }, [sortField, sortDirection, currentPage]);
 
-  // El contacto se conserva mientras los modales se animan al cerrar
-  const [editando, setEditando] = useState(null);
-  const [formAbierto, setFormAbierto] = useState(false);
-  const [eliminando, setEliminando] = useState(null);
-  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
-
-  const cargar = async ({ fresco = false } = {}) => {
-    if (fresco) {
-      invalidateConfigCache("/v1/contactos/list");
-      invalidateConfigCache("/v1/tcontacto");
-    }
-    setCargando(true);
-    setFallo(false);
+  const fetchContactos = async (search = "", page = 1) => {
     try {
-      const [lista, tiposRes] = await Promise.all([
-        cachedGet("/v1/contactos/list", { per_page: 1000, sort_by: "name", sort_direction: "asc" }),
-        cachedGet("/v1/tcontacto", {}),
-      ]);
-      if (!lista?.success) throw new Error(lista?.message || "Respuesta sin éxito");
-      setContactos(lista.data || []);
-      setTipos(tiposRes?.data || []);
+      setLoading(true);
+      const params = { 
+        ...(search ? { search } : {}),
+        sort_by: sortField,
+        sort_direction: sortDirection,
+        page: page,
+        per_page: 10
+      };
+      const response = await httpService.get("/v1/contactos/list", { params });
+      if (response.data.success) {
+        setContactsData(response.data.data);
+        if (response.data.pagination) {
+          setTotalPages(response.data.pagination.last_page);
+          setTotalItems(response.data.pagination.total);
+        }
+      }
     } catch (error) {
       console.error("Error cargando contactos:", error);
-      setFallo(true);
+      toast.error("Error al cargar contactos");
     } finally {
-      setCargando(false);
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    cargar();
-  }, []);
-
-  // Lo que conviene revisar de cada contacto: correo mal escrito o un nombre parecido a otro
-  const parecidos = useMemo(() => mapaParecidos(contactos), [contactos]);
-  const porRevisar = (c) => (c.email && !correoValido(c.email)) || parecidos.has(c.id);
-
-  const porTipo = useMemo(
-    () => contactos.filter((c) => tipo === "todos" || String(c.tipo_nombre).toUpperCase() === tipo),
-    [contactos, tipo]
-  );
-
-  const filtrados = useMemo(() => {
-    const q = normalizar(busqueda.trim());
-    const digitos = busqueda.replace(/\D/g, "");
-    // Sin espacios ni signos, "tecnica electromedica" también encuentra "TÉCNICA ELECTRO MÉDICA"
-    const compacto = (texto) => normalizar(texto).replace(/[^a-z0-9]/g, "");
-    const qCompacto = compacto(q);
-    const lista = porTipo
-      .filter((c) => !revisar || porRevisar(c))
-      .filter(
-        (c) =>
-          !q ||
-          normalizar(c.name).includes(q) ||
-          (qCompacto.length >= 3 && compacto(c.name).includes(qCompacto)) ||
-          normalizar(c.email).includes(q) ||
-          (digitos.length >= 3 && String(c.telefono ?? "").replace(/\D/g, "").includes(digitos))
-      );
-    const dir = orden.dir === "asc" ? 1 : -1;
-    return lista.sort((a, b) => {
-      if (orden.campo === "equipos") {
-        return ((Number(a.total_equipos) || 0) - (Number(b.total_equipos) || 0)) * dir || a.name.localeCompare(b.name, "es");
+  const fetchTiposContacto = async () => {
+    try {
+      const response = await httpService.get("/v1/tcontacto");
+      if (response.data.success) {
+        setTiposContacto(response.data.data);
       }
-      return a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true }) * dir;
+    } catch (error) {
+      console.error("Error cargando tipos de contacto:", error);
+    }
+  };
+
+  // Función para manejar ordenamiento
+  const handleSort = (field) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortDirection('asc');
+    }
+  };
+
+  // Función para obtener icono de ordenamiento
+  const getSortIcon = (field) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" />;
+    }
+    return sortDirection === 'asc' 
+      ? <ArrowUp className="w-3.5 h-3.5 text-blue-500" /> 
+      : <ArrowDown className="w-3.5 h-3.5 text-blue-500" />;
+  };
+
+  const handleOpenModal = (contact = null) => {
+    if (contact) {
+      setEditingContact(contact);
+      setFormData({
+        name: contact.name,
+        email: contact.email || "",
+        telefono: contact.telefono || "",
+        tcontacto_id: contact.tcontacto_id || null,
+      });
+    } else {
+      setEditingContact(null);
+      setFormData({
+        name: "",
+        email: "",
+        telefono: "",
+        tcontacto_id: null,
+      });
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setEditingContact(null);
+    setFormData({
+      name: "",
+      email: "",
+      telefono: "",
+      tcontacto_id: null,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [porTipo, revisar, busqueda, orden, parecidos]);
-
-  useEffect(() => setPagina(1), [busqueda, tipo, revisar, orden]);
-
-  const paginas = Math.max(1, Math.ceil(filtrados.length / FILAS_POR_PAGINA));
-  const paginaActual = Math.min(pagina, paginas);
-  const inicio = (paginaActual - 1) * FILAS_POR_PAGINA;
-  const enPantalla = filtrados.slice(inicio, inicio + FILAS_POR_PAGINA);
-
-  const conteoTipo = (clave) =>
-    clave === "todos" ? contactos.length : contactos.filter((c) => String(c.tipo_nombre).toUpperCase() === clave).length;
-  const conteoRevisar = porTipo.filter(porRevisar).length;
-
-  // Equipos empieza de mayor a menor: lo útil es ver primero con quién se trabaja más
-  const ordenarPor = (campo) =>
-    setOrden((prev) =>
-      prev.campo === campo ? { campo, dir: prev.dir === "asc" ? "desc" : "asc" } : { campo, dir: campo === "equipos" ? "desc" : "asc" }
-    );
-
-  const abrirFormulario = (contacto = null) => {
-    setEditando(contacto);
-    setFormAbierto(true);
-  };
-  const pedirEliminar = (contacto) => {
-    setEliminando(contacto);
-    setConfirmarAbierto(true);
   };
 
-  const alGuardar = (guardado) => {
-    invalidateConfigCache("/v1/contactos/list");
-    if (!guardado || guardado === true) return cargar({ fresco: true });
-    setContactos((prev) =>
-      prev.some((c) => c.id === guardado.id) ? prev.map((c) => (c.id === guardado.id ? guardado : c)) : [...prev, guardado]
-    );
+  const handleInputChange = (field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
   };
 
-  const hayBusqueda = busqueda.trim() !== "";
-  const cargandoPrimeraVez = cargando && contactos.length === 0;
+  const handleSubmit = async () => {
+    try {
+      if (!formData.name) {
+        toast.error("El nombre es requerido");
+        return;
+      }
 
-  let vacioTitulo = "Aún no hay contactos";
-  let vacioTexto = "Crea el primero para poder vincularlo a los equipos.";
-  if (hayBusqueda) {
-    vacioTitulo = `Sin resultados para “${busqueda.trim()}”`;
-    vacioTexto = "Prueba con parte del nombre, el dominio del correo o los últimos dígitos del teléfono.";
-  } else if (contactos.length > 0) {
-    vacioTitulo = revisar ? "Nada por revisar con este filtro" : "No hay contactos con este filtro";
-    vacioTexto = revisar ? "Ningún correo mal escrito ni nombre parecido en este tipo." : "Cambia el tipo para ver otros contactos.";
-  }
+      const loadingToast = toast.loading(editingContact ? "Actualizando contacto..." : "Creando contacto...");
 
-  const cabecera = (campo, etiqueta, alinear = "left") => {
-    const activo = orden.campo === campo;
-    return (
-      <div
-        role="columnheader"
-        aria-sort={activo ? (orden.dir === "asc" ? "ascending" : "descending") : "none"}
-        className={cn("flex", alinear === "right" && "justify-end")}
-      >
-        <button
-          type="button"
-          onClick={() => ordenarPor(campo)}
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md text-[13px] font-semibold transition-colors duration-150 hover:text-[#0F172A]",
-            activo ? "text-[#0F172A]" : "text-[#566375]",
-            ENFOQUE
-          )}
-        >
-          {etiqueta}
-          <ArrowDown
-            className={cn(
-              "h-3.5 w-3.5 transition-transform duration-150",
-              activo ? "opacity-100" : "opacity-35",
-              activo && orden.dir === "asc" && "rotate-180"
-            )}
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-    );
+      if (editingContact) {
+        await httpService.put(`/v1/contactos/${editingContact.id}`, formData);
+        toast.success("Contacto actualizado exitosamente", { id: loadingToast });
+      } else {
+        await httpService.post("/v1/contactos/create", formData);
+        toast.success("Contacto creado exitosamente", { id: loadingToast });
+      }
+
+      handleCloseModal();
+      fetchContactos();
+    } catch (error) {
+      console.error("Error guardando contacto:", error);
+      toast.error("Error al guardar contacto");
+    }
   };
 
-  const aviso = (c) => textoParecidos(parecidos.get(c.id));
+  const handleDeleteContact = (contact) => {
+    setContactToDelete(contact);
+  };
+
+  const confirmDelete = async () => {
+    try {
+      const loadingToast = toast.loading("Eliminando contacto...");
+      await httpService.delete(`/v1/contactos/${contactToDelete.id}`);
+      toast.success("Contacto eliminado exitosamente", { id: loadingToast });
+      setContactToDelete(null);
+      fetchContactos();
+    } catch (error) {
+      console.error("Error eliminando contacto:", error);
+      toast.error("Error al eliminar contacto");
+    }
+  };
+
+  const cancelDelete = () => {
+    setContactToDelete(null);
+  };
+
+  const handleSearch = (value) => {
+    setSearchTerm(value);
+    setCurrentPage(1); // Reset to first page on search
+    if (value.length >= 3 || value.length === 0) {
+      fetchContactos(value, 1);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
-      <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
-        {/* ── Encabezado ── */}
-        <header className="flex flex-wrap items-end justify-between gap-5">
-          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
-            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-              <Contact className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Contactos</h1>
-              <p className="max-w-[66ch] text-[15px] leading-normal text-[#566375]">
-                Proveedores, fabricantes y representantes de los equipos. La columna Equipos muestra con quién trabaja más
-                el hospital.
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
+      
+      {/* ── PAGE HEADER (White Editorial Style) ── */}
+      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+        <div className="flex items-start gap-4">
+          <div className="p-3 bg-white border border-slate-100 rounded-2xl shadow-sm text-blue-600">
+            <Users className="w-8 h-8" />
           </div>
-          <button
-            type="button"
-            onClick={() => abrirFormulario(null)}
-            className={cn(
-              "inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-[18px] text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.12),0_4px_12px_rgba(37,99,235,0.18)] transition-colors duration-150 hover:bg-[#1D4ED8]",
-              ENFOQUE
-            )}
-          >
-            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
-            Nuevo contacto
-          </button>
-        </header>
-
-        {/* ── Búsqueda y filtros ── */}
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="relative block min-w-0 flex-[1_1_280px]">
-            <span className="sr-only">Buscar contacto</span>
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por nombre, correo o teléfono…"
-              autoComplete="off"
-              className="h-11 rounded-xl border-[#DCE2E9] bg-white pl-[42px] pr-3.5 text-base text-[#0F172A] shadow-none placeholder:text-[#66727F] focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25 md:text-[15px]"
-            />
-          </label>
-
-          <div role="group" aria-label="Filtrar por tipo" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1">
-            {[["todos", "Todos"], ...Object.entries(TIPOS_CONTACTO).map(([clave, t]) => [clave, t.plural])].map(
-              ([clave, etiqueta]) => {
-                const activo = tipo === clave;
-                return (
-                  <button
-                    key={clave}
-                    type="button"
-                    aria-pressed={activo}
-                    onClick={() => setTipo(clave)}
-                    className={cn(
-                      "inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150",
-                      activo
-                        ? "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]"
-                        : "text-[#475467] hover:text-[#0F172A]",
-                      ENFOQUE
-                    )}
-                  >
-                    {etiqueta}
-                    <span className="text-xs font-semibold tabular-nums text-[#566375]">{conteoTipo(clave)}</span>
-                  </button>
-                );
-              }
-            )}
+          <div>
+            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
+              Contactos y Proveedores
+            </h1>
+            <p className="text-slate-500 mt-2 max-w-lg text-sm">
+              Gestión centralizada de fabricantes, representantes y proveedores externos vinculados al sistema EVA.
+            </p>
           </div>
-
-          <button
-            type="button"
-            aria-pressed={revisar}
-            onClick={() => setRevisar((v) => !v)}
-            aria-describedby="contactos-revisar-ayuda"
-            className={cn(
-              "inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors duration-150",
-              revisar
-                ? "border-[#F79009] bg-[#FFFAEB] text-[#93370D]"
-                : "border-[#DCE2E9] bg-white text-[#334155] hover:border-[#CBD3DC]",
-              ENFOQUE
-            )}
-          >
-            <span className="h-2 w-2 rounded-full bg-[#F79009]" aria-hidden="true" />
-            Por revisar
-            <span className={cn("text-xs font-semibold tabular-nums", revisar ? "text-[#93370D]" : "text-[#566375]")}>
-              {conteoRevisar}
-            </span>
-            <span id="contactos-revisar-ayuda" className="sr-only">
-              Correos mal escritos y nombres que podrían ser la misma empresa
-            </span>
-          </button>
         </div>
 
-        {/* ── Lista ── */}
-        {fallo && contactos.length === 0 ? (
-          <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
-            <p className="text-base font-semibold">No se pudieron cargar los contactos</p>
-            <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">Revisa la conexión con el servidor e inténtalo de nuevo.</p>
-            <button
-              type="button"
-              onClick={() => cargar({ fresco: true })}
-              disabled={cargando}
-              className={cn(
-                "mt-1.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:opacity-60",
-                ENFOQUE
-              )}
-            >
-              <RotateCw className={cn("h-4 w-4", cargando && "animate-spin")} aria-hidden="true" />
-              Reintentar
-            </button>
+        {/* Summary Stat Card */}
+        <div className="bg-white border border-gray-100 p-5 rounded-3xl  flex items-center gap-5 w-full md:w-64 transition-all hover:shadow-md">
+          <div className="bg-blue-100 p-3 rounded-2xl">
+            <Package className="h-8 w-8 text-blue-600" />
           </div>
-        ) : (
-          <section className={cn("overflow-hidden rounded-2xl border border-[#E6EAEF] bg-white", SOMBRA_TARJETA)} aria-busy={cargando}>
-            {/* Escritorio: tabla */}
-            <div className="hidden overflow-x-auto xl:block">
-              <div role="table" aria-label="Contactos" className="min-w-[880px]">
-                <div role="rowgroup">
-                  <div role="row" className={cn("grid h-[46px] items-center gap-4 border-b border-[#EEF1F4] px-5", COLUMNAS)}>
-                    {cabecera("name", "Contacto")}
-                    <div role="columnheader" className="text-[13px] font-semibold text-[#566375]">
-                      Correo
-                    </div>
-                    <div role="columnheader" className="text-[13px] font-semibold text-[#566375]">
-                      Teléfono
-                    </div>
-                    {cabecera("equipos", "Equipos", "right")}
-                    <div role="columnheader" className="text-right text-[13px] font-semibold text-[#566375]">
-                      Acciones
-                    </div>
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Registros</p>
+            <p className="text-3xl font-bold text-slate-900">{totalItems}</p>
+          </div>
+        </div>
+      </header>
+
+      {/* ── MAIN CONTENT ── */}
+      <div className="max-w-7xl mx-auto space-y-6">
+        
+        {/* Barra de Controles y Búsqueda */}
+        <div className="bg-white p-4 rounded-3xl  border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
+          <div className="relative flex-grow w-full">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+            <Input
+              placeholder="Buscar por nombre, email o teléfono..."
+              value={searchTerm}
+              onChange={(e) => handleSearch(e.target.value)}
+              className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500 text-sm shadow-inner"
+            />
+          </div>
+
+          <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+            <DialogTrigger asChild>
+              <Button
+                onClick={() => handleOpenModal()}
+                className="bg-blue-600 hover:bg-blue-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12  transition-all font-bold w-full lg:w-auto shrink-0"
+              >
+                <Plus className="w-5 h-5 font-bold" />
+                Nuevo Contacto
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md rounded-3xl border-none shadow-2xl">
+              <DialogHeader className="space-y-3">
+                <div className="flex items-center gap-3">
+                   <div className="p-2 bg-blue-50 rounded-xl text-blue-600">
+                     <Plus className="w-5 h-5" />
+                   </div>
+                   <DialogTitle className="text-xl font-bold text-slate-900">
+                     {editingContact ? "Actualizar Contacto" : "Agregar Contacto"}
+                   </DialogTitle>
+                </div>
+                <DialogDescription className="text-slate-500">
+                  {editingContact
+                    ? "Modifica los detalles del contacto seleccionado."
+                    : "Ingresa la información básica del nuevo contacto/proveedor."}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-5 py-4">
+                <div className="space-y-2">
+                  <Label htmlFor="name" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Nombre Completo *</Label>
+                  <Input
+                    id="name"
+                    value={formData.name}
+                    onChange={(e) => handleInputChange("name", e.target.value)}
+                    className="h-12 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 shadow-inner"
+                    placeholder="Nombre o Razón Social"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="email" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Correo Electrónico</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => handleInputChange("email", e.target.value)}
+                      className="pl-10 h-12 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 shadow-inner"
+                      placeholder="correo@ejemplo.com"
+                    />
                   </div>
                 </div>
-                <div role="rowgroup">
-                  {cargandoPrimeraVez
-                    ? Array.from({ length: 8 }, (_, i) => (
-                        <div
-                          key={i}
-                          role="row"
-                          aria-hidden="true"
-                          className={cn("grid min-h-[64px] animate-pulse items-center gap-4 border-b border-[#F1F4F7] px-5", COLUMNAS)}
-                        >
-                          <div className="flex flex-col gap-2">
-                            <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
-                            <div className="h-5 w-20 rounded-full bg-[#F1F5F9]" />
-                          </div>
-                          <div className="h-4 w-40 rounded bg-[#F1F5F9]" />
-                          <div className="h-4 w-28 rounded bg-[#F1F5F9]" />
-                          <div className="ml-auto h-4 w-10 rounded bg-[#F1F5F9]" />
-                          <div className="ml-auto h-[34px] w-24 rounded-[10px] bg-[#F1F5F9]" />
-                        </div>
-                      ))
-                    : enPantalla.map((c) => {
-                        const equipos = Number(c.total_equipos) || 0;
-                        const textoAviso = aviso(c);
-                        return (
-                          <div
-                            key={c.id}
-                            role="row"
-                            className={cn(
-                              "grid min-h-[64px] items-center gap-4 border-b border-[#F1F4F7] px-5 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC]",
-                              COLUMNAS
-                            )}
-                          >
-                            <div role="cell" className="flex min-w-0 flex-col gap-1">
-                              <span className="break-words text-[15px] font-semibold">{c.name}</span>
-                              <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                                <TipoPill tipo={c.tipo_nombre} />
-                                {textoAviso && <span className="text-xs text-[#B54708]">{textoAviso}</span>}
-                              </span>
-                            </div>
-                            <div role="cell" className="min-w-0">
-                              <Correo correo={c.email} />
-                            </div>
-                            <div role="cell" className="min-w-0">
-                              <Telefono telefono={c.telefono} />
-                            </div>
-                            <div
-                              role="cell"
-                              className={cn("text-right text-[15px] font-semibold tabular-nums", equipos ? "text-[#0F172A]" : "text-[#66727F]")}
-                            >
-                              {enteros.format(equipos)}
-                            </div>
-                            <div role="cell" className="flex items-center justify-end gap-1.5">
-                              <BotonEditar contacto={c} onEditar={abrirFormulario} />
-                              <MenuAcciones contacto={c} onEliminar={pedirEliminar} />
-                            </div>
-                          </div>
-                        );
-                      })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="telefono" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Teléfono</Label>
+                    <div className="relative">
+                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <Input
+                        id="telefono"
+                        value={formData.telefono}
+                        onChange={(e) => handleInputChange("telefono", e.target.value)}
+                        className="pl-10 h-12 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 shadow-inner"
+                        placeholder="000-000-0000"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="tcontacto_id" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Clasificación</Label>
+                    <Select
+                      value={formData.tcontacto_id?.toString() || ""}
+                      onValueChange={(v) => handleInputChange("tcontacto_id", v ? parseInt(v) : null)}
+                    >
+                      <SelectTrigger className="h-12 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 shadow-inner">
+                        <SelectValue placeholder="Seleccionar" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-xl border-slate-100">
+                        {tiposContacto.map((tipo) => (
+                          <SelectItem key={tipo.id} value={tipo.id.toString()}>
+                            {tipo.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               </div>
+
+              <div className="flex gap-3 pt-2">
+                <Button variant="outline" onClick={handleCloseModal} className="flex-1 h-12 rounded-xl text-slate-500 hover:bg-slate-50">
+                  Cancelar
+                </Button>
+                <Button onClick={handleSubmit} className="flex-1 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-lg shadow-blue-100">
+                  {editingContact ? "Actualizar" : "Guardar Registro"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {/* Tabla de Resultados */}
+        <div className="overflow-hidden rounded-3xl bg-white  overflow-x-auto relative">
+          {loading && contactsData.length > 0 && (
+            <div className="absolute inset-x-0 top-0 h-1 bg-blue-100 overflow-hidden z-10">
+              <div className="h-full bg-blue-600 animate-progress origin-left"></div>
             </div>
-
-            {/* Pantallas angostas: lista */}
-            <ul className="flex flex-col xl:hidden" aria-label="Contactos">
-              {cargandoPrimeraVez
-                ? Array.from({ length: 5 }, (_, i) => (
-                    <li key={i} className="flex animate-pulse flex-col gap-2.5 border-b border-[#F1F4F7] p-4" aria-hidden="true">
-                      <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
-                      <div className="h-5 w-20 rounded-full bg-[#F1F5F9]" />
-                      <div className="h-3 w-40 rounded bg-[#F1F5F9]" />
-                    </li>
+          )}
+            <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && contactsData.length > 0 ? 'opacity-40 transition-opacity duration-300' : 'transition-opacity duration-300'}`}>
+              <thead>
+                <tr className="bg-[#F8FAFC] border-b border-slate-100">
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
+                    <button onClick={() => handleSort('name')} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">
+                      Nombre / Razón Social {getSortIcon('name')}
+                    </button>
+                  </th>
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
+                    ID {getSortIcon('id')}
+                  </th>
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
+                    Correo Electrónico {getSortIcon('email')}
+                  </th>
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50">
+                    Teléfono {getSortIcon('telefono')}
+                  </th>
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-center">
+                    Tipo de Contacto
+                  </th>
+                  <th className="px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 text-right">
+                    Acciones
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={`skel-${i}`} className="animate-pulse">
+                      <td className="px-6 py-5"><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-full bg-slate-100" /><div className="space-y-2"><div className="h-4 w-32 bg-slate-100 rounded" /><div className="h-3 w-24 bg-slate-100 rounded" /></div></div></td>
+                      <td className="px-6 py-5"><div className="h-4 w-16 bg-slate-100 rounded" /></td>
+                      <td className="px-6 py-5"><div className="h-4 w-40 bg-slate-100 rounded" /></td>
+                      <td className="px-6 py-5"><div className="h-4 w-24 bg-slate-100 rounded" /></td>
+                      <td className="px-6 py-5 text-center"><div className="h-5 w-20 bg-slate-100 rounded-full mx-auto" /></td>
+                      <td className="px-6 py-5 text-right"><div className="flex gap-2 justify-end"><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /><div className="h-8 w-8 bg-slate-100 rounded-lg" /></div></td>
+                    </tr>
                   ))
-                : enPantalla.map((c) => {
-                    const equipos = Number(c.total_equipos) || 0;
-                    const textoAviso = aviso(c);
-                    return (
-                      <li key={c.id} className="flex flex-col gap-2.5 border-b border-[#F1F4F7] p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 flex-col gap-1">
-                            <span className="break-words text-[15px] font-semibold">{c.name}</span>
-                            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                              <TipoPill tipo={c.tipo_nombre} />
-                              <span className="text-[13px] tabular-nums text-[#566375]">
-                                <strong className="font-semibold text-[#0F172A]">{enteros.format(equipos)}</strong>{" "}
-                                {equipos === 1 ? "equipo" : "equipos"}
-                              </span>
-                            </span>
-                            {textoAviso && <span className="text-xs text-[#B54708]">{textoAviso}</span>}
+                ) : contactsData.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="h-64 text-center">
+                      <div className="flex flex-col items-center justify-center gap-3">
+                        <Users className="h-16 w-16 text-slate-100" />
+                        <span className="text-slate-400 font-medium italic">No se encontraron registros</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  contactsData.map((contact) => (
+                    <tr key={contact.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 font-bold border border-blue-100/50 group-hover:scale-110 transition-transform">
+                            {contact.name.charAt(0).toUpperCase()}
                           </div>
-                          <MenuAcciones contacto={c} onEliminar={pedirEliminar} />
+                          <span className="font-bold text-slate-700">{contact.name}</span>
                         </div>
-                        <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:gap-x-6">
-                          <Correo correo={c.email} />
-                          <Telefono telefono={c.telefono} />
+                      </td>
+                      <td className="px-6 py-4">
+                         <span className="px-2 py-1 bg-slate-100 text-slate-500 text-xs font-mono font-bold rounded-lg">#{contact.id}</span>
+                      </td>
+                      <td className="px-6 py-4 text-slate-500 italic">
+                        {contact.email ? (
+                          <div className="flex items-center gap-2">
+                             <Mail className="w-3.5 h-3.5 opacity-40" />
+                             {contact.email}
+                          </div>
+                        ) : <span className="opacity-25">—</span>}
+                      </td>
+                      <td className="px-6 py-4 text-slate-500">
+                        {contact.telefono ? (
+                          <div className="flex items-center gap-2">
+                             <Phone className="w-3.5 h-3.5 opacity-40" />
+                             {contact.telefono}
+                          </div>
+                        ) : <span className="opacity-25">—</span>}
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                         <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter shadow-sm border border-white/50 ${
+                           contact.tipo_nombre?.toUpperCase().includes('PROVEEDOR') ? 'bg-indigo-100 text-indigo-700' :
+                           contact.tipo_nombre?.toUpperCase().includes('FABRICANTE') ? 'bg-amber-100 text-amber-700' :
+                           'bg-emerald-100 text-emerald-700'
+                         }`}>
+                           <Tag className="w-3 h-3" />
+                           {contact.tipo_nombre || "General"}
+                         </span>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex justify-end gap-2 transition-opacity">
+                          <button
+                            onClick={() => handleOpenModal(contact)}
+                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm"
+                            title="Editar registro"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteContact(contact)}
+                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors shadow-sm"
+                            title="Eliminar registro"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
-                        <div>
-                          <BotonEditar contacto={c} onEditar={abrirFormulario} />
-                        </div>
-                      </li>
-                    );
-                  })}
-            </ul>
-
-            {!cargandoPrimeraVez && filtrados.length === 0 && (
-              <div className="flex flex-col items-center gap-2.5 px-6 py-14 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
-                  {hayBusqueda ? (
-                    <Search className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-                  ) : (
-                    <Contact className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-                  )}
-                </div>
-                <p className="text-base font-semibold">{vacioTitulo}</p>
-                <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">{vacioTexto}</p>
-                {hayBusqueda && (
-                  <button
-                    type="button"
-                    onClick={() => setBusqueda("")}
-                    className={cn(
-                      "mt-1.5 inline-flex h-9 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9]",
-                      ENFOQUE
-                    )}
-                  >
-                    Limpiar búsqueda
-                  </button>
+                      </td>
+                    </tr>
+                  ))
                 )}
-              </div>
-            )}
+              </tbody>
+            </table>
 
-            {/* Pie: rango y páginas */}
-            {!cargandoPrimeraVez && filtrados.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF1F4] bg-[#FAFBFC] px-5 py-3 text-[13px] tabular-nums text-[#566375]">
-                <span>
-                  Mostrando {inicio + 1}–{inicio + enPantalla.length} de {filtrados.length}{" "}
-                  {filtrados.length === 1 ? "contacto" : "contactos"}
-                </span>
-                {paginas > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPagina(paginaActual - 1)}
-                      disabled={paginaActual <= 1}
-                      aria-label="Página anterior"
-                      className={cn(
-                        "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45",
-                        ENFOQUE
-                      )}
-                    >
-                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <span className="min-w-[88px] text-center font-semibold text-[#334155]">
-                      Página {paginaActual} de {paginas}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPagina(paginaActual + 1)}
-                      disabled={paginaActual >= paginas}
-                      aria-label="Página siguiente"
-                      className={cn(
-                        "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45",
-                        ENFOQUE
-                      )}
-                    >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        )}
+          <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalItems}
+              itemsPerPage={10}
+              onPageChange={(page) => setCurrentPage(page)}
+              showInfo={true}
+            />
+          </div>
+        </div>
       </div>
 
-      <UIModalContacto
-        isOpen={formAbierto}
-        contacto={editando}
-        tipos={tipos}
-        contactos={contactos}
-        onClose={(guardado) => {
-          setFormAbierto(false);
-          if (guardado) alGuardar(guardado);
-        }}
-      />
-      <UIModalEliminarContacto
-        isOpen={confirmarAbierto}
-        contacto={eliminando}
-        onClose={() => setConfirmarAbierto(false)}
-        onSuccess={(borrado) => {
-          invalidateConfigCache("/v1/contactos/list");
-          setContactos((prev) => prev.filter((c) => c.id !== borrado.id));
-        }}
-      />
+      <AlertDialog
+        open={!!contactToDelete}
+        onOpenChange={() => setContactToDelete(null)}
+      >
+        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+          <AlertDialogHeader>
+            <div className="flex items-center gap-3 mb-2">
+               <div className="p-3 bg-red-50 rounded-2xl text-red-600">
+                 <Trash2 className="w-6 h-6" />
+               </div>
+               <AlertDialogTitle className="text-xl font-bold text-slate-900 italic">¿Confirmar Eliminación?</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-slate-500 leading-relaxed">
+              Estás a punto de eliminar permanentemente a <span className="font-bold text-slate-800">{contactToDelete?.name}</span>. 
+              Esta acción es irreversible y podría afectar registros históricos vinculados.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-3 mt-4">
+            <AlertDialogCancel onClick={cancelDelete} className="h-12 rounded-xl text-slate-500 border-slate-200">
+              Conservar Registro
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold"
+            >
+              Sí, Eliminar Definitivamente
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

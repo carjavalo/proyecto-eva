@@ -7,9 +7,7 @@
 body {
   margin: 0;
   padding: 0;
-  /* Este archivo queda cargado en toda la app (fuera de las capas de Tailwind, así que
-     gana sobre index.css): aquí también tiene que ir la tipografía única, Figtree. */
-  font-family: var(--font-sans, "Figtree", system-ui, sans-serif);
+  font-family: "Segoe UI", sans-serif;
 }
 
 /* Contenedor principal para centrar todo el contenido */

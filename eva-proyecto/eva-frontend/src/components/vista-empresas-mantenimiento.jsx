@@ -1,795 +1,588 @@
-"use client";
+﻿"use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
-import { Plus, Search, Pencil, Trash2, Factory, Ellipsis, ArrowDown, RotateCw, ChevronLeft, ChevronRight, Info } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { cachedGet, invalidateConfigCache } from "@/services/configDataCache";
-import httpService from "@/services/httpService";
-import UIModalEmpresaMto from "@/components/modals/ui-modal-empresa-mto";
-import UIModalEliminarEmpresaMto from "@/components/modals/ui-modal-eliminar-empresa-mto";
-import { ENFOQUE } from "@/components/modals/eva-modal";
-import { normalizar } from "@/utils/contactos";
-import { LINEAS_EMPRESA, estiloLinea, avisosDeLista, tieneAviso, textoAviso, fechaCorta } from "@/utils/empresasMantenimiento";
-import { cn } from "@/lib/utils";
+import {
+  Edit,
+  Trash2,
+  Plus,
+  Search,
+  Building2,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Factory,
+  Wrench,
+  Check,
+  X,
+} from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import Pagination from "@/components/common/Pagination";
+import ConfigPageSkeleton from "@/components/skeletons/ConfigPageSkeleton";
+import { Switch } from "@/components/ui/switch";
+import { toast } from "sonner";
 
-/**
- * Empresas de mantenimiento y proveedores de preventivos (propuesta E1): dos listas en pestañas
- * porque se eligen en formularios distintos. Cada fila muestra cuánto se usa y se activa o
- * desactiva en la misma fila; las inactivas no se ofrecen en los formularios.
- */
+import UIModalAgregarEmpresaMto from "@/components/modals/ui-modal-agregar-empresa-mto";
+import UIModalEditarEmpresaMto from "@/components/modals/ui-modal-editar-empresa-mto";
 
-const FILAS_POR_PAGINA = 25;
-// En pantallas de menos de 1280 px la tabla no cabe junto al menú lateral: se muestra como lista
-const COLUMNAS = "grid-cols-[minmax(240px,1.7fr)_112px_92px_136px_128px_128px]";
-const SOMBRA_TARJETA = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]";
-const SEGMENTO_ACTIVO = "bg-white text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.08),0_1px_1px_rgba(15,23,42,0.04)]";
-const enteros = new Intl.NumberFormat("es-CO");
-
-const num = (v) => Number(v) || 0;
-const LISTAS = {
-  empresas: {
-    tipo: "empresa",
-    titulo: "Empresas",
-    url: "/v1/empresas",
-    nuevo: "Nueva empresa",
-    buscar: "Buscar empresa",
-    ayuda: "Se eligen al asignar un ticket a un responsable, y cada usuario pertenece a una. Las inactivas no se ofrecen en esos formularios.",
-    n1: "Tickets",
-    n2: "Usuarios",
-    fecha: "Último ticket",
-    singular: "empresa",
-    plural: "empresas",
-    femenino: true,
-    normalizar: (e) => ({
-      id: e.id,
-      name: String(e.name ?? "").trim(),
-      area: String(e.area ?? "").trim(),
-      activa: String(e.estado) !== "false",
-      n1: num(e.total_tickets),
-      sub: num(e.tickets_sin_cerrar),
-      n2: num(e.total_usuarios),
-      fecha: e.ultimo_ticket ?? null,
-      usuariosRegistrados: num(e.usuarios_registrados),
-    }),
-    cuerpoEstado: (activa) => ({ estado: activa ? "true" : "false" }),
-    efecto: (activa) =>
-      activa
-        ? "Vuelve a ofrecerse al asignar tickets y al crear usuarios."
-        : "Ya no se ofrece al asignar tickets ni al crear usuarios. Sus tickets y usuarios se conservan.",
-  },
-  proveedores: {
-    tipo: "proveedor",
-    titulo: "Proveedores de preventivos",
-    // En celulares la pestaña usa el nombre corto para que las dos quepan en una fila
-    corto: "Proveedores",
-    url: "/v1/proveedores-mantenimiento",
-    nuevo: "Nuevo proveedor",
-    buscar: "Buscar proveedor",
-    ayuda: "Se eligen al registrar un mantenimiento preventivo. Si alguien escribe ahí un nombre que no existe, se agrega a esta lista.",
-    n1: "Preventivos",
-    n2: "Equipos",
-    fecha: "Último preventivo",
-    singular: "proveedor",
-    plural: "proveedores",
-    femenino: false,
-    normalizar: (p) => ({
-      id: p.id,
-      name: String(p.name ?? "").trim(),
-      area: null,
-      activa: Number(p.status) !== 0,
-      n1: num(p.total_preventivos),
-      sub: 0,
-      n2: num(p.equipos_atendidos),
-      fecha: p.ultimo_preventivo ?? null,
-      usuariosRegistrados: 0,
-    }),
-    cuerpoEstado: (activa) => ({ status: activa ? 1 : 0 }),
-    efecto: (activa) => (activa ? "Vuelve a ofrecerse al registrar un preventivo." : "Ya no se ofrece al registrar un preventivo. Sus preventivos se conservan."),
-  },
-};
-const CLAVES = Object.keys(LISTAS);
-const FILTROS_LINEA = [
-  ["todas", "Todas"],
-  ...Object.entries(LINEAS_EMPRESA).map(([clave, l]) => [clave, l.corta ?? l.etiqueta]),
-  ["", "Sin línea"],
-];
-const textoEstado = (activa, femenino) => (activa ? (femenino ? "Activa" : "Activo") : femenino ? "Inactiva" : "Inactivo");
-
-function LineaPill({ area }) {
-  const estilo = estiloLinea(area);
-  return (
-    <span
-      className="inline-flex h-[22px] flex-none items-center rounded-full px-2 text-xs font-semibold"
-      style={{ background: estilo.fondo, color: estilo.color }}
-    >
-      {estilo.etiqueta}
-    </span>
-  );
-}
-
-function Interruptor({ registro, femenino, ocupado, onCambiar }) {
-  const { activa } = registro;
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={activa}
-      aria-label={`${registro.name} ${femenino ? "activa" : "activo"}`}
-      onClick={() => onCambiar(registro, !activa)}
-      disabled={ocupado}
-      className={cn("inline-flex h-8 items-center gap-2.5 rounded-lg pr-1 disabled:cursor-wait disabled:opacity-60", ENFOQUE)}
-    >
-      <span
-        className={cn("relative h-[22px] w-[38px] flex-none rounded-full transition-colors duration-150", activa ? "bg-[#16A34A]" : "bg-[#8B97A7]")}
-        aria-hidden="true"
-      >
-        <span
-          className={cn(
-            "absolute left-[3px] top-[3px] h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(15,23,42,0.3)] transition-transform duration-150",
-            activa && "translate-x-4"
-          )}
-        />
-      </span>
-      <span className={cn("text-sm font-medium", activa ? "text-[#0F172A]" : "text-[#566375]")}>{textoEstado(activa, femenino)}</span>
-    </button>
-  );
-}
-
-function BotonEditar({ registro, onEditar }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onEditar(registro)}
-      aria-label={`Editar ${registro.name}`}
-      className={cn(
-        "inline-flex h-[34px] items-center gap-1.5 rounded-[10px] border border-[#DCE2E9] bg-white px-3 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#CBD3DC] hover:bg-[#F1F5F9]",
-        ENFOQUE
-      )}
-    >
-      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-      Editar
-    </button>
-  );
-}
-
-function MenuAcciones({ registro, onEliminar }) {
-  return (
-    // modal={false}: al abrir un diálogo desde el menú, Radix no deja la página sin clics
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Más acciones para ${registro.name}`}
-          className={cn(
-            "inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] text-[#566375] transition-colors duration-150 hover:bg-[#EEF2F6] hover:text-[#0F172A]",
-            ENFOQUE
-          )}
-        >
-          <Ellipsis className="h-[18px] w-[18px]" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[170px] rounded-xl">
-        <DropdownMenuItem
-          onSelect={() => onEliminar(registro)}
-          className="gap-2 rounded-lg text-[#B42318] focus:bg-[#FEF3F2] focus:text-[#B42318]"
-        >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-          Eliminar
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8001/api";
 
 export default function VistaEmpresasMantenimiento() {
-  const [parametros, setParametros] = useSearchParams();
-  const lista = parametros.get("lista") === "proveedores" ? "proveedores" : "empresas";
-  const conf = LISTAS[lista];
-  const esEmpresas = lista === "empresas";
+  const [activeTab, setActiveTab] = useState("empresas");
 
-  const [datos, setDatos] = useState({ empresas: [], proveedores: [] });
-  const [cargando, setCargando] = useState(true);
-  const [fallo, setFallo] = useState(false);
+  // ─── Estado pestaña Empresas ───────────────────────────────────────────────
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sortField, setSortField] = useState("id");
+  const [sortDirection, setSortDirection] = useState("desc");
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [selectedEmpresa, setSelectedEmpresa] = useState(null);
+  const [empresaToDelete, setEmpresaToDelete] = useState(null);
+  const [empresasData, setEmpresasData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [totalItems, setTotalItems] = useState(0);
 
-  const [busqueda, setBusqueda] = useState("");
-  const [linea, setLinea] = useState("todas");
-  const [revisar, setRevisar] = useState(false);
-  const [orden, setOrden] = useState({ campo: "n1", dir: "desc" });
-  const [pagina, setPagina] = useState(1);
-  const [cambiando, setCambiando] = useState(() => new Set());
+  // ─── Estado pestaña Proveedores ────────────────────────────────────────────
+  const [proveedores, setProveedores] = useState([]);
+  const [provLoading, setProvLoading] = useState(true);
+  const [provSearch, setProvSearch] = useState("");
+  const [provPage, setProvPage] = useState(1);
+  const [provPerPage, setProvPerPage] = useState(10);
+  const [provSortField, setProvSortField] = useState("id");
+  const [provSortDir, setProvSortDir] = useState("desc");
+  const [provToDelete, setProvToDelete] = useState(null);
+  // Edición inline
+  const [editingProvId, setEditingProvId] = useState(null);
+  const [editingProvName, setEditingProvName] = useState("");
+  // Agregar inline
+  const [addingProv, setAddingProv] = useState(false);
+  const [newProvName, setNewProvName] = useState("");
+  const newProvRef = useRef(null);
 
-  // El registro se conserva mientras los modales se animan al cerrar
-  const [editando, setEditando] = useState(null);
-  const [formAbierto, setFormAbierto] = useState(false);
-  const [eliminando, setEliminando] = useState(null);
-  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
-  // La pestaña en la que se abrió el modal (por si cambia mientras se anima el cierre)
-  const [tipoModal, setTipoModal] = useState("empresas");
-
-  const cargar = async ({ fresco = false } = {}) => {
-    if (fresco) CLAVES.forEach((clave) => invalidateConfigCache(LISTAS[clave].url));
-    setCargando(true);
-    setFallo(false);
+  // ─── Empresas: carga ──────────────────────────────────────────────────────
+  const fetchData = async (search = searchTerm) => {
     try {
-      const respuestas = await Promise.all(CLAVES.map((clave) => cachedGet(LISTAS[clave].url, { resumen: 1 })));
-      const nuevos = {};
-      respuestas.forEach((res, i) => {
-        if (!res?.success) throw new Error(res?.message || "Respuesta sin éxito");
-        nuevos[CLAVES[i]] = (res.data || []).map(LISTAS[CLAVES[i]].normalizar);
+      setLoading(true);
+      const params = new URLSearchParams();
+      if (search) params.append("search", search);
+      const response = await fetch(`${API_URL}/v1/empresas?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
-      setDatos(nuevos);
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || "Error al cargar empresas");
+      let data = [...(result.data || [])].sort((a, b) => {
+        let valA = (a[sortField] ?? "").toString().toLowerCase();
+        let valB = (b[sortField] ?? "").toString().toLowerCase();
+        return valA < valB ? (sortDirection === "asc" ? -1 : 1) : valA > valB ? (sortDirection === "asc" ? 1 : -1) : 0;
+      });
+      setEmpresasData(data);
+      setTotalItems(data.length);
     } catch (error) {
-      console.error("Error cargando empresas y proveedores:", error);
-      setFallo(true);
+      toast.error(error.message || "Error al cargar empresas");
+      setEmpresasData([]);
+      setTotalItems(0);
     } finally {
-      setCargando(false);
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    cargar();
-  }, []);
+  useEffect(() => { fetchData(); }, [sortField, sortDirection]);
 
-  const elegirLista = (clave) => {
-    if (clave === lista) return;
-    setParametros((prev) => {
-      const sig = new URLSearchParams(prev);
-      if (clave === "empresas") sig.delete("lista");
-      else sig.set("lista", clave);
-      return sig;
-    }, { replace: true });
-    setBusqueda("");
-    setLinea("todas");
-    setRevisar(false);
-    setOrden({ campo: "n1", dir: "desc" });
-    setPagina(1);
-  };
-
-  const registros = datos[lista];
-  const avisos = useMemo(() => avisosDeLista(registros, { conLinea: esEmpresas }), [registros, esEmpresas]);
-
-  const porLinea = useMemo(
-    () =>
-      registros.filter((x) => {
-        if (!esEmpresas || linea === "todas") return true;
-        if (linea === "") return !LINEAS_EMPRESA[x.area];
-        return x.area === linea;
-      }),
-    [registros, esEmpresas, linea]
-  );
-
-  const filtrados = useMemo(() => {
-    const q = normalizar(busqueda.trim());
-    // Sin espacios ni signos, "g&c" también encuentra "G&C medical" y "gbarco" encuentra "G-BARCO"
-    const compacto = (texto) => normalizar(texto).replace(/[^a-z0-9]/g, "");
-    const qCompacto = compacto(q);
-    const salida = porLinea
-      .filter((x) => !revisar || tieneAviso(avisos.get(x.id)))
-      .filter((x) => !q || normalizar(x.name).includes(q) || (qCompacto.length >= 2 && compacto(x.name).includes(qCompacto)));
-    const dir = orden.dir === "asc" ? 1 : -1;
-    return salida.sort((a, b) => {
-      if (orden.campo === "name") return a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true }) * dir;
-      if (orden.campo === "fecha") return String(a.fecha ?? "").localeCompare(String(b.fecha ?? "")) * dir || a.name.localeCompare(b.name, "es");
-      return (a[orden.campo] - b[orden.campo]) * dir || a.name.localeCompare(b.name, "es");
-    });
-  }, [porLinea, revisar, avisos, busqueda, orden]);
-
-  useEffect(() => setPagina(1), [busqueda, linea, revisar, orden]);
-
-  const paginas = Math.max(1, Math.ceil(filtrados.length / FILAS_POR_PAGINA));
-  const paginaActual = Math.min(pagina, paginas);
-  const inicio = (paginaActual - 1) * FILAS_POR_PAGINA;
-  const enPantalla = filtrados.slice(inicio, inicio + FILAS_POR_PAGINA);
-
-  const conteoLinea = (clave) =>
-    datos.empresas.filter((x) => clave === "todas" || (clave === "" ? !LINEAS_EMPRESA[x.area] : x.area === clave)).length;
-  const conteoRevisar = porLinea.filter((x) => tieneAviso(avisos.get(x.id))).length;
-
-  // Los números y la fecha empiezan de mayor a menor: lo útil es ver primero lo más usado y lo más reciente
-  const ordenarPor = (campo) =>
-    setOrden((prev) =>
-      prev.campo === campo ? { campo, dir: prev.dir === "asc" ? "desc" : "asc" } : { campo, dir: campo === "name" ? "asc" : "desc" }
-    );
-
-  const reemplazar = (clave, registro) =>
-    setDatos((prev) => ({
-      ...prev,
-      [clave]: prev[clave].some((x) => x.id === registro.id)
-        ? prev[clave].map((x) => (x.id === registro.id ? registro : x))
-        : [...prev[clave], registro],
-    }));
-
-  const cambiarEstado = async (registro, activa, clave = lista) => {
-    const c = LISTAS[clave];
-    const llave = `${clave}-${registro.id}`;
-    reemplazar(clave, { ...registro, activa });
-    setCambiando((prev) => new Set(prev).add(llave));
+  // ─── Proveedores: carga ───────────────────────────────────────────────────
+  const fetchProveedores = async (search = provSearch) => {
     try {
-      const res = await httpService.put(`${c.url}/${registro.id}`, c.cuerpoEstado(activa));
-      if (!res.data?.success) throw new Error(res.data?.message);
-      invalidateConfigCache(c.url);
-      if (res.data.data) reemplazar(clave, c.normalizar(res.data.data));
-      toast.success(`${registro.name} quedó ${textoEstado(activa, c.femenino).toLowerCase()}`, { description: c.efecto(activa) });
-    } catch (error) {
-      console.error("Error al cambiar el estado:", error);
-      reemplazar(clave, registro);
-      toast.error(error.response?.data?.message || "No se pudo cambiar el estado");
-    } finally {
-      setCambiando((prev) => {
-        const sig = new Set(prev);
-        sig.delete(llave);
-        return sig;
+      setProvLoading(true);
+      const params = new URLSearchParams();
+      if (search) params.append("search", search);
+      const res = await fetch(`${API_URL}/v1/proveedores-mantenimiento?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error al cargar proveedores");
+      setProveedores(data.data || []);
+    } catch (err) {
+      toast.error(err.message || "Error al cargar proveedores");
+      setProveedores([]);
+    } finally {
+      setProvLoading(false);
     }
   };
 
-  const abrirFormulario = (registro = null) => {
-    setTipoModal(lista);
-    setEditando(registro);
-    setFormAbierto(true);
-  };
-  const pedirEliminar = (registro) => {
-    setTipoModal(lista);
-    setEliminando(registro);
-    setConfirmarAbierto(true);
+  useEffect(() => { fetchProveedores(); }, []);
+
+  // ─── Empresas: helpers ────────────────────────────────────────────────────
+  const toggleStatus = async (empresa) => {
+    const newEstado = empresa.estado === "true" ? "false" : "true";
+    setEmpresasData((prev) => prev.map((e) => e.id === empresa.id ? { ...e, estado: newEstado } : e));
+    try {
+      const res = await fetch(`${API_URL}/v1/empresas/${empresa.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
+        body: JSON.stringify({ name: empresa.name, area: empresa.area, estado: newEstado }),
+      });
+      if (!res.ok) throw new Error("Error al cambiar estado");
+      toast.success(newEstado === "true" ? "Empresa activada" : "Empresa desactivada");
+    } catch {
+      setEmpresasData((prev) => prev.map((e) => e.id === empresa.id ? { ...e, estado: empresa.estado } : e));
+      toast.error("Error al cambiar estado");
+    }
   };
 
-  const hayBusqueda = busqueda.trim() !== "";
-  const cargandoPrimeraVez = cargando && registros.length === 0;
-  const avisoDe = (x) => textoAviso(avisos.get(x.id), { femenino: conf.femenino });
+  const handleSearch = (value) => { setSearchTerm(value); setCurrentPage(1); if (value.length >= 2 || value.length === 0) fetchData(value); };
+  const handleSort = (field) => { if (sortField === field) setSortDirection(sortDirection === "asc" ? "desc" : "asc"); else { setSortField(field); setSortDirection("asc"); } };
+  const getSortIcon = (field) => sortField !== field ? <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" /> : sortDirection === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-amber-500" /> : <ArrowDown className="w-3.5 h-3.5 text-amber-500" />;
 
-  let vacioTitulo = esEmpresas ? "Aún no hay empresas" : "Aún no hay proveedores";
-  let vacioTexto = esEmpresas ? "Crea la primera para poder asignarle tickets." : "Crea el primero para poder elegirlo en los preventivos.";
-  if (hayBusqueda) {
-    vacioTitulo = `Sin resultados para “${busqueda.trim()}”`;
-    vacioTexto = "Prueba con parte del nombre, sin puntos ni “S.A.S”.";
-  } else if (registros.length > 0) {
-    vacioTitulo = revisar ? "Nada por revisar con este filtro" : `No hay ${conf.plural} con este filtro`;
-    vacioTexto = esEmpresas ? "Cambia la línea o quita “Por revisar”." : "Quita “Por revisar” para ver todos.";
+  const confirmDelete = async () => {
+    if (!empresaToDelete) return;
+    try {
+      const res = await fetch(`${API_URL}/v1/empresas/${empresaToDelete.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) throw new Error(result.message || "Error al eliminar");
+      toast.success("Empresa eliminada correctamente");
+      setEmpresaToDelete(null);
+      fetchData();
+    } catch (error) {
+      toast.error(error.message || "Error al eliminar empresa");
+      setEmpresaToDelete(null);
+    }
+  };
+
+  const totalPages = Math.ceil(totalItems / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const currentData = empresasData.slice(startIndex, startIndex + itemsPerPage);
+  useEffect(() => { setCurrentPage(1); }, [itemsPerPage]);
+
+  // ─── Proveedores: helpers ─────────────────────────────────────────────────
+  const handleProvSearch = (v) => { setProvSearch(v); setProvPage(1); if (v.length >= 2 || v.length === 0) fetchProveedores(v); };
+  const handleProvSort = (field) => { if (provSortField === field) setProvSortDir(provSortDir === "asc" ? "desc" : "asc"); else { setProvSortField(field); setProvSortDir("asc"); } };
+  const getProvSortIcon = (field) => provSortField !== field ? <ArrowUpDown className="w-3.5 h-3.5 text-slate-300" /> : provSortDir === "asc" ? <ArrowUp className="w-3.5 h-3.5 text-blue-500" /> : <ArrowDown className="w-3.5 h-3.5 text-blue-500" />;
+
+  const filteredProveedores = [...proveedores].sort((a, b) => {
+    let valA = (a[provSortField] ?? "").toString().toLowerCase();
+    let valB = (b[provSortField] ?? "").toString().toLowerCase();
+    return valA < valB ? (provSortDir === "asc" ? -1 : 1) : valA > valB ? (provSortDir === "asc" ? 1 : -1) : 0;
+  });
+  const provTotalPages = Math.ceil(filteredProveedores.length / provPerPage);
+  const provStart = (provPage - 1) * provPerPage;
+  const currentProvData = filteredProveedores.slice(provStart, provStart + provPerPage);
+  useEffect(() => { setProvPage(1); }, [provPerPage]);
+
+  const toggleProvStatus = async (prov) => {
+    const newStatus = prov.status === 1 ? 0 : 1;
+    setProveedores((prev) => prev.map((p) => p.id === prov.id ? { ...p, status: newStatus } : p));
+    try {
+      const res = await fetch(`${API_URL}/v1/proveedores-mantenimiento/${prov.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
+        body: JSON.stringify({ name: prov.name, status: newStatus }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(newStatus === 1 ? "Proveedor activado" : "Proveedor desactivado");
+    } catch {
+      setProveedores((prev) => prev.map((p) => p.id === prov.id ? { ...p, status: prov.status } : p));
+      toast.error("Error al cambiar estado");
+    }
+  };
+
+  const startEditProv = (prov) => { setEditingProvId(prov.id); setEditingProvName(prov.name); setAddingProv(false); };
+  const cancelEditProv = () => { setEditingProvId(null); setEditingProvName(""); };
+
+  const saveEditProv = async (prov) => {
+    if (!editingProvName.trim()) return;
+    try {
+      const res = await fetch(`${API_URL}/v1/proveedores-mantenimiento/${prov.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
+        body: JSON.stringify({ name: editingProvName.trim(), status: prov.status }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error al guardar");
+      toast.success("Proveedor actualizado");
+      cancelEditProv();
+      fetchProveedores();
+    } catch (err) {
+      toast.error(err.message || "Error al actualizar proveedor");
+    }
+  };
+
+  const saveNewProv = async () => {
+    if (!newProvName.trim()) return;
+    try {
+      const res = await fetch(`${API_URL}/v1/proveedores-mantenimiento`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
+        body: JSON.stringify({ name: newProvName.trim(), status: 1 }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error al crear");
+      toast.success("Proveedor creado correctamente");
+      setNewProvName("");
+      setAddingProv(false);
+      fetchProveedores();
+    } catch (err) {
+      toast.error(err.message || "Error al crear proveedor");
+    }
+  };
+
+  const confirmDeleteProv = async () => {
+    if (!provToDelete) return;
+    try {
+      const res = await fetch(`${API_URL}/v1/proveedores-mantenimiento/${provToDelete.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error al eliminar");
+      toast.success("Proveedor eliminado");
+      setProvToDelete(null);
+      fetchProveedores();
+    } catch (err) {
+      toast.error(err.message || "Error al eliminar proveedor");
+      setProvToDelete(null);
+    }
+  };
+
+  useEffect(() => { if (addingProv && newProvRef.current) newProvRef.current.focus(); }, [addingProv]);
+
+  if (loading && empresasData.length === 0 && provLoading && proveedores.length === 0) {
+    return <ConfigPageSkeleton columns={3} rows={6} accentColor="amber" />;
   }
 
-  const cabecera = (campo, etiqueta, alinear = "left") => {
-    const activo = orden.campo === campo;
-    return (
-      <div
-        role="columnheader"
-        aria-sort={activo ? (orden.dir === "asc" ? "ascending" : "descending") : "none"}
-        className={cn("flex", alinear === "right" && "justify-end")}
-      >
-        <button
-          type="button"
-          onClick={() => ordenarPor(campo)}
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md text-[13px] font-semibold transition-colors duration-150 hover:text-[#0F172A]",
-            activo ? "text-[#0F172A]" : "text-[#566375]",
-            ENFOQUE
-          )}
-        >
-          {etiqueta}
-          <ArrowDown
-            className={cn(
-              "h-3.5 w-3.5 transition-transform duration-150",
-              activo ? "opacity-100" : "opacity-35",
-              activo && orden.dir === "asc" && "rotate-180"
-            )}
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-    );
-  };
-
-  // Flechas izquierda y derecha para moverse entre pestañas
-  const teclasPestanas = (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const sig = CLAVES[(CLAVES.indexOf(lista) + (e.key === "ArrowRight" ? 1 : CLAVES.length - 1)) % CLAVES.length];
-    elegirLista(sig);
-    document.getElementById(`pestana-${sig}`)?.focus();
-  };
-
-  const confModal = LISTAS[tipoModal];
-
   return (
-    <div className="min-h-screen bg-[#F1F4F6] px-4 pb-16 pt-8 text-[#0F172A] md:px-8">
-      <div className="mx-auto flex max-w-[1180px] flex-col gap-5">
-        {/* ── Encabezado ── */}
-        <header className="flex flex-wrap items-end justify-between gap-5">
-          <div className="flex min-w-0 flex-[1_1_480px] items-start gap-4">
-            <div className="flex h-12 w-12 flex-none items-center justify-center rounded-[14px] border border-[#E3E8EE] bg-white text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-              <Factory className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <h1 className="text-[28px] font-bold leading-[1.15] tracking-[-0.02em]">Empresas de mantenimiento</h1>
-              <p className="max-w-[66ch] text-[15px] leading-normal text-[#566375]">
-                Quién atiende los tickets y quién hace los preventivos. Son dos listas porque se eligen en formularios distintos.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => abrirFormulario(null)}
-            className={cn(
-              "inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-[18px] text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.12),0_4px_12px_rgba(37,99,235,0.18)] transition-colors duration-150 hover:bg-[#1D4ED8]",
-              ENFOQUE
-            )}
-          >
-            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
-            {conf.nuevo}
-          </button>
-        </header>
+    <div className="min-h-screen bg-[#F1F4F6] p-4 md:p-8">
 
-        {/* ── Pestañas ── */}
-        <div className="flex flex-col gap-2.5">
-          <div
-            role="tablist"
-            aria-label="Lista"
-            onKeyDown={teclasPestanas}
-            className="inline-flex max-w-full flex-wrap gap-0.5 self-start rounded-[14px] bg-[#E9EDF2] p-1"
-          >
-            {CLAVES.map((clave) => {
-              const activa = clave === lista;
-              return (
-                <button
-                  key={clave}
-                  id={`pestana-${clave}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={activa}
-                  aria-controls="panel-empresas-mto"
-                  tabIndex={activa ? 0 : -1}
-                  onClick={() => elegirLista(clave)}
-                  className={cn(
-                    "inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-[15px] font-semibold transition-colors duration-150",
-                    activa ? SEGMENTO_ACTIVO : "text-[#475467] hover:text-[#0F172A]",
-                    ENFOQUE
-                  )}
-                >
-                  {LISTAS[clave].corto ? (
-                    <>
-                      <span className="sm:hidden">{LISTAS[clave].corto}</span>
-                      <span className="hidden sm:inline">{LISTAS[clave].titulo}</span>
-                    </>
-                  ) : (
-                    LISTAS[clave].titulo
-                  )}
-                  <span className="text-[13px] font-semibold tabular-nums text-[#566375]">
-                    {cargandoPrimeraVez && datos[clave].length === 0 ? "…" : datos[clave].length}
-                  </span>
-                </button>
-              );
-            })}
+      <header className="max-w-7xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+        <div className="flex items-start gap-4">
+          <div className="p-3 bg-white border border-slate-100 rounded-2xl text-amber-500">
+            <Factory className="w-8 h-8" />
           </div>
-          <p className="flex max-w-[90ch] items-start gap-2 text-sm leading-normal text-[#475467]">
-            <Info className="mt-[3px] h-4 w-4 flex-none text-[#66727F]" aria-hidden="true" />
-            {conf.ayuda}
-          </p>
+          <div>
+            <h1 className="text-3xl md:text-4xl font-bold text-slate-900 mt-1">
+              Empresas y Proveedores de Mantenimiento
+            </h1>
+            <p className="text-slate-500 mt-2 max-w-xl text-sm">
+              Gestiona las empresas externas y los proveedores que aparecen en los registros de mantenimiento preventivo.
+            </p>
+          </div>
         </div>
+        <div className="flex gap-3">
+          <div className="bg-white border border-gray-100 p-4 rounded-3xl flex items-center gap-4 transition-all hover:shadow-md">
+            <div className="bg-amber-100 p-3 rounded-2xl">
+              <Building2 className="h-6 w-6 text-amber-600" />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Empresas</p>
+              <p className="text-2xl font-bold text-slate-900">{totalItems}</p>
+            </div>
+          </div>
+          <div className="bg-white border border-gray-100 p-4 rounded-3xl flex items-center gap-4 transition-all hover:shadow-md">
+            <div className="bg-blue-100 p-3 rounded-2xl">
+              <Wrench className="h-6 w-6 text-blue-600" />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Proveedores</p>
+              <p className="text-2xl font-bold text-slate-900">{proveedores.length}</p>
+            </div>
+          </div>
+        </div>
+      </header>
 
-        <div id="panel-empresas-mto" role="tabpanel" aria-labelledby={`pestana-${lista}`} className="flex flex-col gap-5">
-          {/* ── Búsqueda y filtros ── */}
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="relative block min-w-0 flex-[1_1_260px]">
-              <span className="sr-only">{conf.buscar}</span>
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#66727F]"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder={`${conf.buscar}…`}
-                autoComplete="off"
-                className="h-11 rounded-xl border-[#DCE2E9] bg-white pl-[42px] pr-3.5 text-base text-[#0F172A] shadow-none placeholder:text-[#66727F] focus-visible:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/25 md:text-[15px]"
-              />
-            </label>
-
-            {esEmpresas && (
-              <div role="group" aria-label="Filtrar por línea" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl bg-[#E9EDF2] p-1">
-                {FILTROS_LINEA.map(([clave, etiqueta]) => {
-                  const activo = linea === clave;
-                  return (
-                    <button
-                      key={clave || "sin-linea"}
-                      type="button"
-                      aria-pressed={activo}
-                      onClick={() => setLinea(clave)}
-                      className={cn(
-                        "inline-flex h-9 items-center gap-2 rounded-[9px] px-3 text-sm font-semibold transition-colors duration-150",
-                        activo ? SEGMENTO_ACTIVO : "text-[#475467] hover:text-[#0F172A]",
-                        ENFOQUE
-                      )}
-                    >
-                      {etiqueta}
-                      <span className="text-xs font-semibold tabular-nums text-[#566375]">{cargandoPrimeraVez ? "…" : conteoLinea(clave)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <button
-              type="button"
-              aria-pressed={revisar}
-              onClick={() => setRevisar((v) => !v)}
-              aria-describedby="empresas-revisar-ayuda"
-              className={cn(
-                "inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors duration-150",
-                revisar ? "border-[#F79009] bg-[#FFFAEB] text-[#93370D]" : "border-[#DCE2E9] bg-white text-[#334155] hover:border-[#CBD3DC]",
-                ENFOQUE
-              )}
+      <div className="max-w-7xl mx-auto">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="bg-white border border-slate-100 rounded-2xl p-1 mb-6 h-auto gap-1">
+            <TabsTrigger
+              value="empresas"
+              className="rounded-xl px-6 py-3 text-sm font-semibold data-[state=active]:bg-amber-500 data-[state=active]:text-white data-[state=active]:shadow-sm text-slate-500"
             >
-              <span className="h-2 w-2 rounded-full bg-[#F79009]" aria-hidden="true" />
-              Por revisar
-              <span className={cn("text-xs font-semibold tabular-nums", revisar ? "text-[#93370D]" : "text-[#566375]")}>{cargandoPrimeraVez ? "…" : conteoRevisar}</span>
-              <span id="empresas-revisar-ayuda" className="sr-only">
-                {esEmpresas ? "Nombres repetidos o parecidos y empresas sin línea" : "Nombres repetidos o parecidos"}
-              </span>
-            </button>
-          </div>
+              <Building2 className="w-4 h-4 mr-2" />
+              Empresas de Mantenimiento
+            </TabsTrigger>
+            <TabsTrigger
+              value="proveedores"
+              className="rounded-xl px-6 py-3 text-sm font-semibold data-[state=active]:bg-blue-600 data-[state=active]:text-white data-[state=active]:shadow-sm text-slate-500"
+            >
+              <Wrench className="w-4 h-4 mr-2" />
+              Proveedores de Preventivos
+            </TabsTrigger>
+          </TabsList>
 
-          {/* ── Lista ── */}
-          {fallo && registros.length === 0 ? (
-            <div className="flex flex-col items-center gap-2.5 rounded-[18px] border border-[#E6EAEF] bg-white px-6 py-12 text-center">
-              <p className="text-base font-semibold">No se pudieron cargar las empresas ni los proveedores</p>
-              <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">Revisa la conexión con el servidor e inténtalo de nuevo.</p>
-              <button
-                type="button"
-                onClick={() => cargar({ fresco: true })}
-                disabled={cargando}
-                className={cn(
-                  "mt-1.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:opacity-60",
-                  ENFOQUE
-                )}
-              >
-                <RotateCw className={cn("h-4 w-4", cargando && "animate-spin")} aria-hidden="true" />
-                Reintentar
-              </button>
-            </div>
-          ) : (
-            <section className={cn("overflow-hidden rounded-2xl border border-[#E6EAEF] bg-white", SOMBRA_TARJETA)} aria-busy={cargando}>
-              {/* Escritorio: tabla */}
-              <div className="hidden overflow-x-auto xl:block">
-                <div role="table" aria-label={conf.titulo} className="min-w-[920px]">
-                  <div role="rowgroup">
-                    <div role="row" className={cn("grid h-[46px] items-center gap-4 border-b border-[#EEF1F4] px-5", COLUMNAS)}>
-                      {cabecera("name", esEmpresas ? "Empresa" : "Proveedor")}
-                      {cabecera("n1", conf.n1, "right")}
-                      {cabecera("n2", conf.n2, "right")}
-                      {cabecera("fecha", conf.fecha)}
-                      <div role="columnheader" className="text-[13px] font-semibold text-[#566375]">
-                        Estado
-                      </div>
-                      <div role="columnheader" className="text-right text-[13px] font-semibold text-[#566375]">
-                        Acciones
-                      </div>
-                    </div>
-                  </div>
-                  <div role="rowgroup">
-                    {cargandoPrimeraVez
-                      ? Array.from({ length: 8 }, (_, i) => (
-                          <div
-                            key={i}
-                            role="row"
-                            aria-hidden="true"
-                            className={cn("grid min-h-[64px] animate-pulse items-center gap-4 border-b border-[#F1F4F7] px-5", COLUMNAS)}
-                          >
-                            <div className="flex flex-col gap-2">
-                              <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
-                              <div className="h-5 w-20 rounded-full bg-[#F1F5F9]" />
-                            </div>
-                            <div className="ml-auto h-4 w-12 rounded bg-[#F1F5F9]" />
-                            <div className="ml-auto h-4 w-8 rounded bg-[#F1F5F9]" />
-                            <div className="h-4 w-24 rounded bg-[#F1F5F9]" />
-                            <div className="h-[22px] w-24 rounded-full bg-[#F1F5F9]" />
-                            <div className="ml-auto h-[34px] w-24 rounded-[10px] bg-[#F1F5F9]" />
-                          </div>
-                        ))
-                      : enPantalla.map((x) => {
-                          const aviso = avisoDe(x);
-                          return (
-                            <div
-                              key={x.id}
-                              role="row"
-                              className={cn(
-                                "grid min-h-[64px] items-center gap-4 border-b border-[#F1F4F7] px-5 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC]",
-                                COLUMNAS
-                              )}
-                            >
-                              <div role="cell" className="flex min-w-0 flex-col gap-1">
-                                <span className={cn("break-words text-[15px] font-semibold", !x.activa && "text-[#566375]")}>{x.name}</span>
-                                {(esEmpresas || aviso) && (
-                                  <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                                    {esEmpresas && <LineaPill area={x.area} />}
-                                    {aviso && <span className="text-xs text-[#B54708]">{aviso}</span>}
-                                  </span>
-                                )}
-                              </div>
-                              <div role="cell" className="flex flex-col items-end gap-0.5 tabular-nums">
-                                <span className={cn("text-[15px] font-semibold", x.n1 ? "text-[#0F172A]" : "text-[#66727F]")}>
-                                  {enteros.format(x.n1)}
-                                </span>
-                                {x.sub > 0 && <span className="text-xs font-medium text-[#B54708]">{enteros.format(x.sub)} sin cerrar</span>}
-                              </div>
-                              <div
-                                role="cell"
-                                className={cn("text-right text-[15px] font-semibold tabular-nums", x.n2 ? "text-[#0F172A]" : "text-[#66727F]")}
-                              >
-                                {enteros.format(x.n2)}
-                              </div>
-                              <div role="cell" className={cn("text-sm tabular-nums", x.fecha ? "text-[#334155]" : "text-[#66727F]")}>
-                                {x.fecha ? fechaCorta(x.fecha) : "Nunca"}
-                              </div>
-                              <div role="cell">
-                                <Interruptor
-                                  registro={x}
-                                  femenino={conf.femenino}
-                                  ocupado={cambiando.has(`${lista}-${x.id}`)}
-                                  onCambiar={cambiarEstado}
-                                />
-                              </div>
-                              <div role="cell" className="flex items-center justify-end gap-1.5">
-                                <BotonEditar registro={x} onEditar={abrirFormulario} />
-                                <MenuAcciones registro={x} onEliminar={pedirEliminar} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                  </div>
-                </div>
+          {/* ─── TAB EMPRESAS ─────────────────────────────────────────────────────── */}
+          <TabsContent value="empresas" className="space-y-6">
+            <div className="bg-white p-4 rounded-3xl border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
+              <div className="relative flex-grow w-full">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+                <Input placeholder="Buscar empresa por nombre..." value={searchTerm} onChange={(e) => handleSearch(e.target.value)}
+                  className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-amber-400 text-sm shadow-inner" />
               </div>
+              <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
+                <span className="hidden sm:inline">Mostrar</span>
+                <Select value={itemsPerPage.toString()} onValueChange={(v) => { setItemsPerPage(Number(v)); setCurrentPage(1); }}>
+                  <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner"><SelectValue /></SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button onClick={() => setIsAddModalOpen(true)}
+                className="bg-amber-500 hover:bg-amber-600 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12 shadow-lg shadow-amber-100 font-bold w-full lg:w-auto shrink-0">
+                <Plus className="w-5 h-5" /> Nueva Empresa
+              </Button>
+            </div>
 
-              {/* Pantallas angostas: lista */}
-              <ul className="flex flex-col xl:hidden" aria-label={conf.titulo}>
-                {cargandoPrimeraVez
-                  ? Array.from({ length: 5 }, (_, i) => (
-                      <li key={i} className="flex animate-pulse flex-col gap-2.5 border-b border-[#F1F4F7] p-4" aria-hidden="true">
-                        <div className="h-4 w-44 rounded bg-[#E9EDF2]" />
-                        <div className="h-5 w-20 rounded-full bg-[#F1F5F9]" />
-                        <div className="h-3 w-52 rounded bg-[#F1F5F9]" />
-                      </li>
+            <div className="overflow-hidden rounded-3xl bg-white overflow-x-auto relative">
+              {loading && empresasData.length > 0 && (
+                <div className="absolute inset-x-0 top-0 h-1 bg-amber-100 overflow-hidden z-10">
+                  <div className="h-full bg-amber-400 animate-progress origin-left" />
+                </div>
+              )}
+              <table className={`w-full text-left border-separate border-spacing-0 text-sm ${loading && empresasData.length > 0 ? "opacity-40 transition-opacity" : "transition-opacity"}`}>
+                <thead>
+                  <tr className="bg-white border-b border-slate-100">
+                    {[["id", "ID", "w-24"], ["name", "Nombre de la Empresa", ""], ["area", "Área", ""], ["estado", "Estado", "w-32 text-center"], [null, "Acciones", "text-right w-36"]].map(([field, label, cls]) => (
+                      <th key={label} className={`px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 ${cls}`}>
+                        {field ? <button onClick={() => handleSort(field)} className="flex items-center gap-1.5 hover:text-amber-600 transition-colors">{label} {getSortIcon(field)}</button> : label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <tr key={i} className="animate-pulse">
+                        {[24, 56, 32, 16, 8].map((w, ci) => <td key={ci} className="px-6 py-4"><div className={`h-4 w-${w} bg-slate-100 rounded`} /></td>)}
+                      </tr>
                     ))
-                  : enPantalla.map((x) => {
-                      const aviso = avisoDe(x);
-                      const unidad1 = esEmpresas ? (x.n1 === 1 ? "ticket" : "tickets") : x.n1 === 1 ? "preventivo" : "preventivos";
-                      const unidad2 = esEmpresas ? (x.n2 === 1 ? "usuario" : "usuarios") : x.n2 === 1 ? "equipo" : "equipos";
-                      return (
-                        <li key={x.id} className="flex flex-col gap-2.5 border-b border-[#F1F4F7] p-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex min-w-0 flex-col gap-1">
-                              <span className={cn("break-words text-[15px] font-semibold", !x.activa && "text-[#566375]")}>{x.name}</span>
-                              {esEmpresas && (
-                                <span>
-                                  <LineaPill area={x.area} />
-                                </span>
-                              )}
-                              {aviso && <span className="text-xs text-[#B54708]">{aviso}</span>}
+                  ) : currentData.length === 0 ? (
+                    <tr><td colSpan={5} className="h-48 text-center text-slate-400 italic">No se encontraron empresas</td></tr>
+                  ) : currentData.map((empresa) => (
+                    <tr key={empresa.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
+                      <td className="px-6 py-4"><span className="px-2 py-1 bg-slate-100 text-slate-500 text-xs font-mono font-bold rounded-lg">#{empresa.id}</span></td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-amber-50 flex items-center justify-center text-amber-500 font-bold border border-amber-100/50 group-hover:scale-110 transition-transform">
+                            <Building2 className="w-4 h-4" />
+                          </div>
+                          <span className="font-bold text-slate-700 uppercase tracking-wide">{empresa.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4"><span className="text-slate-500 text-sm">{empresa.area || "—"}</span></td>
+                      <td className="px-6 py-4 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <Switch checked={empresa.estado === "true"} onCheckedChange={() => toggleStatus(empresa)} className="data-[state=checked]:bg-green-500" />
+                          <span className={`text-[10px] font-semibold ${empresa.estado === "true" ? "text-green-600" : "text-slate-400"}`}>
+                            {empresa.estado === "true" ? "ACTIVO" : "INACTIVO"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex justify-end gap-2">
+                          <button onClick={() => { setSelectedEmpresa(empresa); setIsEditModalOpen(true); }}
+                            className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors" title="Editar">
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button onClick={() => setEmpresaToDelete(empresa)}
+                            className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors" title="Eliminar">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
+                <Pagination currentPage={currentPage} totalPages={totalPages} totalItems={totalItems} itemsPerPage={itemsPerPage}
+                  onPageChange={(page) => setCurrentPage(page)} showInfo={true} />
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* ─── TAB PROVEEDORES ──────────────────────────────────────────────────── */}
+          <TabsContent value="proveedores" className="space-y-6">
+            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-sm text-blue-700">
+              <strong>Nota:</strong> Estos proveedores son los que aparecen en el selector al registrar un mantenimiento preventivo.
+              Crea aquí los proveedores para que se listen en ese formulario.
+            </div>
+
+            <div className="bg-white p-4 rounded-3xl border border-gray-100 flex flex-col lg:flex-row gap-4 items-center">
+              <div className="relative flex-grow w-full">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 pointer-events-none" />
+                <Input placeholder="Buscar proveedor por nombre..." value={provSearch} onChange={(e) => handleProvSearch(e.target.value)}
+                  className="w-full pl-11 pr-4 py-3 h-12 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-400 text-sm shadow-inner" />
+              </div>
+              <div className="flex items-center gap-2 text-sm text-slate-500 shrink-0">
+                <span className="hidden sm:inline">Mostrar</span>
+                <Select value={provPerPage.toString()} onValueChange={(v) => { setProvPerPage(Number(v)); setProvPage(1); }}>
+                  <SelectTrigger className="w-20 h-12 bg-slate-50 border-none rounded-2xl shadow-inner"><SelectValue /></SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button onClick={() => { setAddingProv(true); setEditingProvId(null); }}
+                className="bg-blue-600 hover:bg-blue-700 text-white rounded-2xl flex items-center gap-2.5 px-6 h-12 shadow-lg shadow-blue-100 font-bold w-full lg:w-auto shrink-0">
+                <Plus className="w-5 h-5" /> Nuevo Proveedor
+              </Button>
+            </div>
+
+            <div className="overflow-hidden rounded-3xl bg-white overflow-x-auto relative">
+              <table className="w-full text-left border-separate border-spacing-0 text-sm">
+                <thead>
+                  <tr className="bg-white border-b border-slate-100">
+                    {[["id", "ID", "w-24"], ["name", "Nombre del Proveedor", ""], ["status", "Estado", "w-40 text-center"], [null, "Acciones", "text-right w-36"]].map(([field, label, cls]) => (
+                      <th key={label} className={`px-6 py-5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-50 ${cls}`}>
+                        {field ? <button onClick={() => handleProvSort(field)} className="flex items-center gap-1.5 hover:text-blue-600 transition-colors">{label} {getProvSortIcon(field)}</button> : label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {/* Fila nueva */}
+                  {addingProv && (
+                    <tr className="bg-blue-50/50 border-b border-blue-100">
+                      <td className="px-6 py-3 text-slate-400 text-xs italic">Nuevo</td>
+                      <td className="px-6 py-3" colSpan={2}>
+                        <Input ref={newProvRef} value={newProvName} onChange={(e) => setNewProvName(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") saveNewProv(); if (e.key === "Escape") { setAddingProv(false); setNewProvName(""); } }}
+                          placeholder="Nombre del proveedor..." className="h-9 rounded-xl border-blue-200 focus:ring-blue-400 text-sm" />
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <div className="flex justify-end gap-2">
+                          <button onClick={saveNewProv} className="p-2 bg-green-50 text-green-600 rounded-xl hover:bg-green-100 transition-colors" title="Guardar"><Check className="h-4 w-4" /></button>
+                          <button onClick={() => { setAddingProv(false); setNewProvName(""); }} className="p-2 bg-slate-100 text-slate-500 rounded-xl hover:bg-slate-200 transition-colors" title="Cancelar"><X className="h-4 w-4" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  {provLoading ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <tr key={i} className="animate-pulse">
+                        {[24, 56, 24, 16].map((w, ci) => <td key={ci} className="px-6 py-4"><div className={`h-4 w-${w} bg-slate-100 rounded`} /></td>)}
+                      </tr>
+                    ))
+                  ) : currentProvData.length === 0 && !addingProv ? (
+                    <tr><td colSpan={4} className="h-48 text-center text-slate-400 italic">
+                      No hay proveedores. Haz clic en "Nuevo Proveedor" para agregar el primero.
+                    </td></tr>
+                  ) : currentProvData.map((prov) => (
+                    <tr key={prov.id} className="group hover:bg-slate-50/50 transition-colors border-b border-slate-50 last:border-0">
+                      <td className="px-6 py-4"><span className="px-2 py-1 bg-slate-100 text-slate-500 text-xs font-mono font-bold rounded-lg">#{prov.id}</span></td>
+                      <td className="px-6 py-4">
+                        {editingProvId === prov.id ? (
+                          <Input value={editingProvName} onChange={(e) => setEditingProvName(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") saveEditProv(prov); if (e.key === "Escape") cancelEditProv(); }}
+                            className="h-9 rounded-xl border-blue-200 focus:ring-blue-400 text-sm" autoFocus />
+                        ) : (
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center text-blue-500 border border-blue-100/50 group-hover:scale-110 transition-transform">
+                              <Wrench className="w-4 h-4" />
                             </div>
-                            <MenuAcciones registro={x} onEliminar={pedirEliminar} />
+                            <span className="font-semibold text-slate-700">{prov.name}</span>
                           </div>
-                          <p className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] tabular-nums text-[#566375]">
-                            <span>
-                              <strong className="font-semibold text-[#0F172A]">{enteros.format(x.n1)}</strong> {unidad1}
-                              {x.sub > 0 && <span className="text-[#B54708]"> · {enteros.format(x.sub)} sin cerrar</span>}
-                            </span>
-                            <span>
-                              <strong className="font-semibold text-[#0F172A]">{enteros.format(x.n2)}</strong> {unidad2}
-                            </span>
-                            <span>{x.fecha ? `${conf.fecha}: ${fechaCorta(x.fecha)}` : `${conf.fecha}: nunca`}</span>
-                          </p>
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <Interruptor
-                              registro={x}
-                              femenino={conf.femenino}
-                              ocupado={cambiando.has(`${lista}-${x.id}`)}
-                              onCambiar={cambiarEstado}
-                            />
-                            <BotonEditar registro={x} onEditar={abrirFormulario} />
+                        )}
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <Switch checked={prov.status === 1} onCheckedChange={() => toggleProvStatus(prov)} className="data-[state=checked]:bg-green-500" />
+                          <span className={`text-[10px] font-semibold ${prov.status === 1 ? "text-green-600" : "text-slate-400"}`}>
+                            {prov.status === 1 ? "ACTIVO" : "INACTIVO"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        {editingProvId === prov.id ? (
+                          <div className="flex justify-end gap-2">
+                            <button onClick={() => saveEditProv(prov)} className="p-2 bg-green-50 text-green-600 rounded-xl hover:bg-green-100 transition-colors" title="Guardar"><Check className="h-4 w-4" /></button>
+                            <button onClick={cancelEditProv} className="p-2 bg-slate-100 text-slate-500 rounded-xl hover:bg-slate-200 transition-colors" title="Cancelar"><X className="h-4 w-4" /></button>
                           </div>
-                        </li>
-                      );
-                    })}
-              </ul>
-
-              {!cargandoPrimeraVez && filtrados.length === 0 && (
-                <div className="flex flex-col items-center gap-2.5 px-6 py-14 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#F1F5F9] text-[#566375]">
-                    {hayBusqueda ? (
-                      <Search className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Factory className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                  </div>
-                  <p className="text-base font-semibold">{vacioTitulo}</p>
-                  <p className="max-w-[52ch] text-sm leading-normal text-[#566375]">{vacioTexto}</p>
-                  {hayBusqueda && (
-                    <button
-                      type="button"
-                      onClick={() => setBusqueda("")}
-                      className={cn(
-                        "mt-1.5 inline-flex h-9 items-center rounded-[10px] border border-[#DCE2E9] bg-white px-3.5 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9]",
-                        ENFOQUE
-                      )}
-                    >
-                      Limpiar búsqueda
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Pie: rango y páginas */}
-              {!cargandoPrimeraVez && filtrados.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF1F4] bg-[#FAFBFC] px-5 py-3 text-[13px] tabular-nums text-[#566375]">
-                  <span>
-                    Mostrando {inicio + 1}–{inicio + enPantalla.length} de {filtrados.length}{" "}
-                    {filtrados.length === 1 ? conf.singular : conf.plural}
-                  </span>
-                  {paginas > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPagina(paginaActual - 1)}
-                        disabled={paginaActual <= 1}
-                        aria-label="Página anterior"
-                        className={cn(
-                          "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45",
-                          ENFOQUE
+                        ) : (
+                          <div className="flex justify-end gap-2">
+                            <button onClick={() => startEditProv(prov)} className="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors" title="Editar"><Edit className="h-4 w-4" /></button>
+                            <button onClick={() => setProvToDelete(prov)} className="p-2 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors" title="Eliminar"><Trash2 className="h-4 w-4" /></button>
+                          </div>
                         )}
-                      >
-                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <span className="min-w-[88px] text-center font-semibold text-[#334155]">
-                        Página {paginaActual} de {paginas}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPagina(paginaActual + 1)}
-                        disabled={paginaActual >= paginas}
-                        aria-label="Página siguiente"
-                        className={cn(
-                          "inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[#DCE2E9] bg-white text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-45",
-                          ENFOQUE
-                        )}
-                      >
-                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="bg-slate-50/50 px-6 py-5 border-t border-slate-100">
+                <Pagination currentPage={provPage} totalPages={provTotalPages} totalItems={filteredProveedores.length}
+                  itemsPerPage={provPerPage} onPageChange={(page) => setProvPage(page)} showInfo={true} />
+              </div>
+            </div>
+          </TabsContent>
+        </Tabs>
       </div>
 
-      <UIModalEmpresaMto
-        isOpen={formAbierto}
-        tipo={confModal.tipo}
-        registro={editando}
-        lista={datos[tipoModal]}
-        onClose={(guardado) => {
-          setFormAbierto(false);
-          if (!guardado) return;
-          invalidateConfigCache(confModal.url);
-          if (guardado === true) cargar({ fresco: true });
-          else reemplazar(tipoModal, confModal.normalizar(guardado));
-        }}
-      />
-      <UIModalEliminarEmpresaMto
-        isOpen={confirmarAbierto}
-        tipo={confModal.tipo}
-        registro={eliminando}
-        onClose={() => setConfirmarAbierto(false)}
-        onDesactivar={(registro) => cambiarEstado(registro, false, tipoModal)}
-        onSuccess={(borrado) => {
-          invalidateConfigCache(confModal.url);
-          setDatos((prev) => ({ ...prev, [tipoModal]: prev[tipoModal].filter((x) => x.id !== borrado.id) }));
-        }}
-      />
+      {/* ─── Diálogos de confirmación ─────────────────────────────────────────── */}
+      <AlertDialog open={!!empresaToDelete} onOpenChange={() => setEmpresaToDelete(null)}>
+        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+          <AlertDialogHeader>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="p-3 bg-red-50 rounded-2xl text-red-600"><Trash2 className="w-6 h-6" /></div>
+              <AlertDialogTitle className="text-xl font-bold text-slate-900">Confirmar Eliminación</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-slate-500">
+              Estás a punto de eliminar la empresa <span className="font-bold text-slate-800">{empresaToDelete?.name}</span>.
+              Si tiene registros asociados, la eliminación será bloqueada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-3 mt-4">
+            <AlertDialogCancel onClick={() => setEmpresaToDelete(null)} className="h-12 rounded-xl text-slate-500 border-slate-200">Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete} className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold">Sí, Eliminar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!provToDelete} onOpenChange={() => setProvToDelete(null)}>
+        <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+          <AlertDialogHeader>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="p-3 bg-red-50 rounded-2xl text-red-600"><Trash2 className="w-6 h-6" /></div>
+              <AlertDialogTitle className="text-xl font-bold text-slate-900">Confirmar Eliminación</AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-slate-500">
+              Estás a punto de eliminar el proveedor <span className="font-bold text-slate-800">{provToDelete?.name}</span>.
+              Si tiene registros de mantenimiento asociados, la eliminación será bloqueada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-3 mt-4">
+            <AlertDialogCancel onClick={() => setProvToDelete(null)} className="h-12 rounded-xl text-slate-500 border-slate-200">Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeleteProv} className="h-12 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold">Sí, Eliminar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <UIModalAgregarEmpresaMto isOpen={isAddModalOpen} onClose={() => { setIsAddModalOpen(false); fetchData(); }} />
+      <UIModalEditarEmpresaMto isOpen={isEditModalOpen} onClose={() => { setIsEditModalOpen(false); fetchData(); }} empresa={selectedEmpresa} />
     </div>
   );
 }

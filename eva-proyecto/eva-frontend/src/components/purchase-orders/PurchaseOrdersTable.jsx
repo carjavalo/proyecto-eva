@@ -3,7 +3,7 @@ import { ArrowUpDown, ArrowUp, ArrowDown, FileText, ExternalLink, Download } fro
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001";
 
 export function PurchaseOrdersTable({ orders, loading, onSort, sortBy, sortOrder }) {
   const [hoveredRow, setHoveredRow] = useState(null);

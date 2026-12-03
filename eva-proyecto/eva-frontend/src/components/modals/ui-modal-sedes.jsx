@@ -1,109 +1,97 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { toast } from "sonner";
-import { MapPin } from "lucide-react";
-import httpService from "../../services/httpService";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { ModalEva, Campo, ESTILO_CAMPO, BOTON_PRIMARIO, BOTON_SECUNDARIO } from "./eva-modal";
+import { Label } from "../ui/label";
+import { MapPin, CheckCircle, Info } from "lucide-react";
+import { toast } from "sonner";
 
-const normalizar = (texto) =>
-  String(texto ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-
-/**
- * Crear una sede. `sedes` sirve para avisar antes de enviar si el nombre ya existe.
- * onClose(sedeCreada) al guardar; onClose(null) al cancelar.
- */
-export default function UIModalSedes({ isOpen, onClose, sedes = [] }) {
-  const [nombre, setNombre] = useState("");
-  const [error, setError] = useState("");
-  const [enviando, setEnviando] = useState(false);
+export default function UIModalSedes({ 
+  isOpen, 
+  onClose, 
+  mode = "add", // "add", "edit", "view"
+  data = null, 
+  onSave 
+}) {
+  const [formData, setFormData] = useState({
+    name: ""
+  });
 
   useEffect(() => {
-    if (!isOpen) return;
-    setNombre("");
-    setError("");
-    setEnviando(false);
-  }, [isOpen]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const limpio = nombre.trim().replace(/\s+/g, " ");
-    if (!limpio) {
-      setError("Escribe el nombre de la sede.");
-      document.getElementById("sede-nombre")?.focus();
-      return;
-    }
-    if (sedes.some((s) => normalizar(s.name) === normalizar(limpio))) {
-      setError("Ya hay una sede con ese nombre.");
-      document.getElementById("sede-nombre")?.focus();
-      return;
-    }
-
-    setEnviando(true);
-    try {
-      const res = await httpService.post("/v1/sedes", { name: limpio });
-      if (res.data.success) {
-        toast.success(`${limpio} quedó creada`);
-        onClose(res.data.data ?? true);
-      } else {
-        toast.error(res.data.message || "No se pudo crear la sede");
+    if (isOpen) {
+      if (mode === "add") {
+        setFormData({
+          name: ""
+        });
+      } else if (data) {
+        setFormData({
+          name: data.name || ""
+        });
       }
-    } catch (err) {
-      console.error("Error al crear sede:", err);
-      const mensaje = err.response?.data?.errors?.name?.[0];
-      if (mensaje) {
-        setError(mensaje);
-      } else {
-        toast.error(err.response?.data?.message || "No se pudo crear la sede");
-      }
-    } finally {
-      setEnviando(false);
     }
+  }, [isOpen, mode, data]);
+
+  const handleInputChange = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (mode === "view") {
+      onClose();
+      return;
+    }
+
+    if (!formData.name.trim()) {
+      toast.error("El nombre de la sede es obligatorio");
+      return;
+    }
+
+    onSave({
+      ...formData
+    });
+  };
+
+  const isView = mode === "view";
+
   return (
-    <ModalEva
-      abierto={isOpen}
-      onCerrar={() => onClose(null)}
-      Icono={MapPin}
-      ancho="sm:max-w-[480px]"
-      titulo="Nueva sede"
-      descripcion="Después podrás elegirla al crear o editar un servicio."
-      onSubmit={handleSubmit}
-      pie={
-        <>
-          <button type="button" onClick={() => onClose(null)} className={BOTON_SECUNDARIO}>
-            Cancelar
-          </button>
-          <button type="submit" disabled={enviando} className={BOTON_PRIMARIO}>
-            {enviando ? "Creando…" : "Crear sede"}
-          </button>
-        </>
-      }
-    >
-      <Campo id="sede-nombre" etiqueta="Nombre de la sede" error={error}>
-        <Input
-          id="sede-nombre"
-          value={nombre}
-          onChange={(e) => {
-            setNombre(e.target.value);
-            setError("");
-          }}
-          placeholder="Por ejemplo: SEDE SUR"
-          maxLength={100}
-          autoFocus
-          autoComplete="off"
-          className={ESTILO_CAMPO}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "sede-nombre-nota" : undefined}
-        />
-      </Campo>
-    </ModalEva>
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-[500px] max-w-[95vw]">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-bold flex items-center gap-2 border-b pb-2">
+            <MapPin className="w-5 h-5 text-blue-600" />
+            {mode === "add" ? "Nueva Sede" : mode === "edit" ? "Editar Sede" : "Detalles de la Sede"}
+          </DialogTitle>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-6 mt-4">
+          <div className="space-y-2">
+            <Label htmlFor="name" className="text-sm font-semibold text-gray-700">Nombre de la Sede *</Label>
+            <Input
+              id="name"
+              value={formData.name}
+              onChange={(e) => handleInputChange("name", e.target.value)}
+              placeholder="Ej: Sede Principal"
+              disabled={isView}
+              required
+              className="h-11"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {isView ? "Cerrar" : "Cancelar"}
+            </Button>
+            {!isView && (
+              <Button type="submit" className="bg-blue-600 hover:bg-blue-700 h-10 px-6">
+                {mode === "add" ? "Registrar Sede" : "Guardar Cambios"}
+              </Button>
+            )}
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -109,7 +109,7 @@ export default function AddProgressModal({ isOpen, onClose, ticketId }) {
         formDataToSend.append('archivo', formData.archivo);
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/tickets/${ticketId}/avances`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/tickets/${ticketId}/avances`, {
         method: 'POST',
         body: formDataToSend,
         headers: {

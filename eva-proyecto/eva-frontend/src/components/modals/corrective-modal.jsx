@@ -684,7 +684,7 @@ export function CorrectiveModal({ open, onOpenChange, equipmentType = "biomedico
 
     // Construct the URL for the document in Laravel storage
     // Use only the filename to avoid duplicate folder segments in the URL
-    const documentUrl = `${import.meta.env.VITE_API_BASE_URL ?? "http://192.168.56.1:8001"}/storage/correctivos_generales/${fileName.split('/').pop()}`;
+    const documentUrl = `${import.meta.env.VITE_API_BASE_URL || "http://192.168.56.1:8001"}/storage/correctivos_generales/${fileName.split('/').pop()}`;
 
     // Open document in new window with print functionality
     const newWindow = window.open(documentUrl, "_blank");

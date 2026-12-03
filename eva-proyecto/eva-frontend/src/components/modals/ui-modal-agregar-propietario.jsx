@@ -34,7 +34,7 @@ export default function UIModalAgregarPropietario({ isOpen, onClose }) {
       }
 
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api'}/v1/propietarios`,
+        `${import.meta.env.VITE_API_URL || 'http://localhost:8001/api'}/v1/propietarios`,
         {
           method: 'POST',
           headers: {
