@@ -25,6 +25,7 @@ import SearchableSelect from "@/components/ui/searchable-select";
 import Pagination from "../common/Pagination";
 import useBajas from "../../hooks/useBajas";
 import { useEquipment } from "../../hooks/useEquipment";
+import medicalDevicesService from "../../services/medicalDevicesService";
 
 function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
   const { associateEquipment, loading: bajasLoading, error: bajasError } = useBajas();
@@ -36,20 +37,40 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
     changePage: changeEquiposPage,
     refresh: fetchEquipos,
     getFilteredIds,
-    updateFilters, // Agregado para poder filtrar por estado
-    filterOptions
+    updateFilters // Agregado para poder filtrar por estado
   } = useEquipment("biomedical");
 
   const [searchTerm, setSearchTerm] = useState("");
   const [propietarioId, setPropietarioId] = useState("");
+  const [propietarios, setPropietarios] = useState([]);
+  const [propietariosLoading, setPropietariosLoading] = useState(false);
+
+  // Cargar la lista de propietarios al abrir el modal (solo la primera vez)
+  useEffect(() => {
+    if (!open || propietarios.length > 0) return;
+    let cancelado = false;
+    setPropietariosLoading(true);
+    medicalDevicesService
+      .getFilterOptions()
+      .then((resp) => {
+        if (!cancelado) setPropietarios(resp?.data?.propietarios || []);
+      })
+      .catch(() => {
+        if (!cancelado) toast.error("No se pudieron cargar los propietarios");
+      })
+      .finally(() => setPropietariosLoading(false));
+    return () => {
+      cancelado = true;
+    };
+  }, [open, propietarios.length]);
 
   // Propietarios válidos para el filtro (sin el registro 0 ni nombres vacíos o de relleno)
   const propietarioOptions = useMemo(
     () =>
-      (filterOptions?.propietarios || []).filter(
+      propietarios.filter(
         (p) => p && p.id && /[a-z0-9]/i.test(p.name || p.nombre || "")
       ),
-    [filterOptions]
+    [propietarios]
   );
 
   const handlePropietarioChange = (value) => {
@@ -190,10 +211,11 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
               />
               <div className="flex items-center gap-1 sm:w-72">
                 <SearchableSelect
-                  placeholder="Filtrar por propietario..."
+                  placeholder={propietariosLoading ? "Cargando propietarios..." : "Filtrar por propietario..."}
                   options={propietarioOptions}
                   value={propietarioId}
                   onChange={handlePropietarioChange}
+                  loading={propietariosLoading}
                   className="flex-1"
                 />
                 {propietarioId && (
