@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,9 +18,10 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Edit, List, AlertCircle } from "lucide-react";
+import { Edit, List, AlertCircle, X } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
+import SearchableSelect from "@/components/ui/searchable-select";
 import Pagination from "../common/Pagination";
 import useBajas from "../../hooks/useBajas";
 import { useEquipment } from "../../hooks/useEquipment";
@@ -35,10 +36,26 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
     changePage: changeEquiposPage,
     refresh: fetchEquipos,
     getFilteredIds,
-    updateFilters // Agregado para poder filtrar por estado
+    updateFilters, // Agregado para poder filtrar por estado
+    filterOptions
   } = useEquipment("biomedical");
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [propietarioId, setPropietarioId] = useState("");
+
+  // Propietarios válidos para el filtro (sin el registro 0 ni nombres vacíos o de relleno)
+  const propietarioOptions = useMemo(
+    () =>
+      (filterOptions?.propietarios || []).filter(
+        (p) => p && p.id && /[a-z0-9]/i.test(p.name || p.nombre || "")
+      ),
+    [filterOptions]
+  );
+
+  const handlePropietarioChange = (value) => {
+    setPropietarioId(value || "");
+    updateFilters({ propietario_id: value || "", page: 1 });
+  };
   const [selectedEquipos, setSelectedEquipos] = useState([]);
   const [submitError, setSubmitError] = useState(null);
 
@@ -161,15 +178,38 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
                 </span>
               )}
             </div>
-            <Input
-              placeholder="Buscar por nombre, marca, modelo o serie..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                searchEquipos(e.target.value);
-              }}
-              className="max-w-sm"
-            />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <Input
+                placeholder="Buscar por nombre, marca, modelo o serie..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  searchEquipos(e.target.value);
+                }}
+                className="sm:max-w-sm"
+              />
+              <div className="flex items-center gap-1 sm:w-72">
+                <SearchableSelect
+                  placeholder="Filtrar por propietario..."
+                  options={propietarioOptions}
+                  value={propietarioId}
+                  onChange={handlePropietarioChange}
+                  className="flex-1"
+                />
+                {propietarioId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 shrink-0 text-gray-500 hover:text-gray-700"
+                    onClick={() => handlePropietarioChange("")}
+                    title="Quitar filtro de propietario"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
 
             {/* Banner de Selección Global */}
             {currentItems.length > 0 &&
@@ -216,7 +256,7 @@ function ModalTablaEquipos({ open, onOpenChange, baja, onSuccess }) {
                 ) : currentItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan="6" className="text-center py-8 text-gray-500">
-                      {searchTerm ? 'No se encontraron equipos que coincidan con la búsqueda' : 'No hay equipos disponibles'}
+                      {searchTerm || propietarioId ? 'No se encontraron equipos que coincidan con la búsqueda' : 'No hay equipos disponibles'}
                     </TableCell>
                   </TableRow>
                 ) : (
