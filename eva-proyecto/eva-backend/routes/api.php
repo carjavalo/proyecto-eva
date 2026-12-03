@@ -1438,7 +1438,7 @@ Route::prefix('v1')->group(function () {
                 'observacion' => 'nullable|string',
                 'repuesto_id' => 'nullable|string|max:100',
                 'repuesto_pendiente' => 'nullable|in:si,no',
-                'file' => ['nullable', 'file', 'max:20480', function($attr, $val, $fail) use ($allowedFileExts) {
+                'file' => ['nullable', 'file', 'max:102400', function($attr, $val, $fail) use ($allowedFileExts) {
                     if ($val && !in_array(strtolower($val->getClientOriginalExtension()), $allowedFileExts)) {
                         $fail('El archivo debe ser PDF, Word, Excel, imagen (jpg, png) o comprimido (zip, rar).');
                     }
@@ -1454,9 +1454,9 @@ Route::prefix('v1')->group(function () {
                 'fecha_programada.required' => 'La fecha programada es obligatoria.',
                 'fecha_programada.date' => 'La fecha programada no tiene un formato válido.',
                 'file.file' => 'El archivo no se pudo subir correctamente. Intenta con un archivo más pequeño.',
-                'file.uploaded' => 'El archivo no se pudo subir. Verifica que no exceda 20MB.',
+                'file.uploaded' => 'El archivo no se pudo subir. Verifica que no exceda 100MB.',
                 'file.mimes' => 'El archivo debe ser PDF, Word, Excel, imagen (jpg, png) o comprimido (zip, rar).',
-                'file.max' => 'El archivo no puede superar 20MB.',
+                'file.max' => 'El archivo no puede superar 100MB.',
             ]);
             
             if ($validator->fails()) {
@@ -1549,7 +1549,7 @@ Route::prefix('v1')->group(function () {
                 'observacion' => 'nullable|string',
                 'repuesto_id' => 'nullable|string|max:100',
                 'repuesto_pendiente' => 'nullable|in:si,no',
-                'file' => ['nullable', 'file', 'max:20480', function($attr, $val, $fail) use ($allowedFileExts) {
+                'file' => ['nullable', 'file', 'max:102400', function($attr, $val, $fail) use ($allowedFileExts) {
                     if ($val && !in_array(strtolower($val->getClientOriginalExtension()), $allowedFileExts)) {
                         $fail('El archivo debe ser PDF, Word, Excel, imagen (jpg, png) o comprimido (zip, rar).');
                     }
@@ -1565,9 +1565,9 @@ Route::prefix('v1')->group(function () {
                 'fecha_programada.required' => 'La fecha programada es obligatoria.',
                 'fecha_programada.date' => 'La fecha programada no tiene un formato válido.',
                 'file.file' => 'El archivo no se pudo subir correctamente. Intenta con un archivo más pequeño.',
-                'file.uploaded' => 'El archivo no se pudo subir. Verifica que no exceda 20MB.',
+                'file.uploaded' => 'El archivo no se pudo subir. Verifica que no exceda 100MB.',
                 'file.mimes' => 'El archivo debe ser PDF, Word, Excel, imagen (jpg, png) o comprimido (zip, rar).',
-                'file.max' => 'El archivo no puede superar 20MB.',
+                'file.max' => 'El archivo no puede superar 100MB.',
             ]);
             
             if ($validator->fails()) {

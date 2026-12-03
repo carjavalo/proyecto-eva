@@ -134,9 +134,9 @@ const AddPreventivoModal = ({
 
   const handleFileChange = (file) => {
     if (file) {
-      // Validate file size (max 20MB)
-      if (file.size > 20 * 1024 * 1024) {
-        toast.error("El archivo no puede ser mayor a 20MB");
+      // Validate file size (max 100MB, igual que el backend)
+      if (file.size > 100 * 1024 * 1024) {
+        toast.error("El archivo no puede ser mayor a 100MB");
         return;
       }
 
@@ -223,11 +223,11 @@ const AddPreventivoModal = ({
         // Para Laravel, cuando se usa multipart/form-data con PUT, a veces es mejor usar POST con _method
         formDataToSend.append("_method", "PUT");
         response = await httpService.post(`/v1/mantenimientos/${preventivo.id}`, formDataToSend, {
-          timeout: 120000,
+          timeout: 300000, // 5 min: un archivo de 100MB tarda más de 2 min con una subida lenta
         });
       } else {
         response = await httpService.post("/v1/mantenimientos", formDataToSend, {
-          timeout: 120000,
+          timeout: 300000, // 5 min: un archivo de 100MB tarda más de 2 min con una subida lenta
         });
       }
 
@@ -392,7 +392,7 @@ const AddPreventivoModal = ({
               onFileChange={handleFileChange}
               onRemove={handleRemoveFile}
               accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar"
-              hint="PDF, Word, Excel, JPG, PNG, ZIP (máx. 20MB)"
+              hint="PDF, Word, Excel, JPG, PNG, ZIP (máx. 100MB)"
             />
           </div>
 
